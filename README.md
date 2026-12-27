@@ -1,0 +1,230 @@
+# View Tide
+
+A native Home Assistant custom Lovelace card that draws a three-day Stormglass tide forecast. It renders a responsive SVG chart with high and low tide markers, real elapsed-time spacing, hover/tap/keyboard tooltips, a visual configuration editor and light/dark Home Assistant theming.
+
+The chart is a dependency-light TypeScript custom element built into a single IIFE bundle (`dist/view-tide-card.js`) with no runtime CDN or framework requirement.
+
+## Features
+
+- **Three local calendar days** — today plus the two following days in the configured time zone, with local midnight converted to UTC correctly across DST changes.
+- **Real time axis** — events are positioned by timestamp, not evenly spaced; the chart resizes with the card and degrades labels gracefully on narrow screens.
+- **Smooth tide curve** — cubic Bézier path with zero-slope tangents at every high and low, subtle area fill, thin gridlines and uppercase day headings.
+- **Distinct markers and tooltips** — solid dot for high tide, ringed dot for low tide, guide line to the plot floor. Hover, tap or keyboard focus shows the tide type, time and height.
+- **Accessible interaction** — markers are focusable with `Enter`/`Space` to pin, arrow keys plus `Home`/`End` to move, and `Escape` to dismiss. A screen-reader event list mirrors the chart.
+- **Resilient fetching** — concurrent identical cards share one request, short-lived cached forecasts avoid duplicate calls when navigating views, overlapping requests are prevented, and the last successful forecast stays visible with a warning when a refresh fails.
+- **Visual editor** — card-picker registration, inline validation, API-key show/hide and an automatic time-zone hint. Unknown configuration keys are preserved.
+- **Optional server-side proxy** — keep the Stormglass key off the browser with a small backend contract and included reference proxy.
+
+## Requirements
+
+- Home Assistant 2024.6.0 or newer (as declared in `hacs.json`).
+- A [Stormglass](https://stormglass.io/) API key for direct mode, **or** a compatible backend proxy.
+- Coordinates for the location to forecast.
+
+## Installation
+
+### HACS (custom repository)
+
+This repository is laid out as a HACS dashboard plugin, but it is not in the default HACS catalog. Add it as a custom repository of type **Dashboard** (or **Plugin** in older HACS versions), install it through HACS and let HACS add the Lovelace resource. The resource URL is:
+
+```text
+/community/view-tide-card/view-tide-card.js
+```
+
+HACS uses `hacs.json` and the prebuilt `dist/view-tide-card.js`; no build step is needed on the Home Assistant host.
+
+### Manual installation
+
+1. Run `npm install && npm run build` (or use the committed `dist/view-tide-card.js`).
+2. Copy `dist/view-tide-card.js` to `/config/www/community/view-tide-card/view-tide-card.js` on the Home Assistant host.
+3. Add the resource under **Settings → Dashboards → Resources** (or in YAML mode):
+   - URL: `/local/community/view-tide-card/view-tide-card.js`
+   - Type: **JavaScript module**
+
+No `type: module` is required in the bundle itself; registering it as a module resource avoids duplicate global execution by the browser.
+
+## Configuration
+
+Add the card through the dashboard UI (**Add card → View Tide**) or paste YAML manually. In YAML mode:
+
+```yaml
+type: custom:view-tide-card
+name: Auckland
+latitude: -36.8485
+longitude: 174.7635
+api_key: !secret stormglass_api_key
+refresh_interval: 30
+chart_height: 164
+show_heights: false
+show_times: true
+datum: MSL
+```
+
+`!secret` works because Home Assistant resolves it before passing the config to the card. The card title is always `<name> 3 Day Tides`.
+
+### Options
+
+| Key | Required | Default | Description |
+| --- | --- | --- | --- |
+| `type` | yes | — | Must be `custom:view-tide-card`. |
+| `name` | yes | — | Location name used in the title and chart description. |
+| `latitude` | yes | — | Latitude from `-90` to `90`. |
+| `longitude` | yes | — | Longitude from `-180` to `180`. |
+| `api_key` | direct mode | — | Stormglass API key. Required unless `proxy_url` is set. Not needed in proxy mode. |
+| `proxy_url` | no | — | Backend proxy base URL. Must be HTTPS, except loopback `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Credentials and fragments are rejected/removed. |
+| `timezone` (alias `time_zone`) | no | auto | IANA time zone such as `Pacific/Auckland`. Auto-detection uses the coordinates offline (`tz-lookup`), then Home Assistant's configured `time_zone`, then the browser zone. |
+| `refresh_interval` (alias `refresh_interval_minutes`) | no | `30` | Auto-refresh interval in minutes, from `1` to `1440`. |
+| `chart_height` | no | `164` | Total SVG chart height in CSS pixels, from `136` to `420`. |
+| `show_heights` | no | `false` | Show the tide height in metres beside each marker. |
+| `show_times` | no | `true` | Show local-time labels below the plot. Labels are collision-planned across staggered rows and never rotated; extreme widths drop only labels that cannot fit. |
+| `datum` | no | `MSL` | Tidal datum: `MSL`, `LAT`, `MLLW`, `MLW`, `MHW`, `MHHW` or `HAT`. The request includes `datum` only when it is not `MSL`. |
+
+Invalid settings throw a readable configuration error from `setConfig`, and the visual editor shows inline messages while suppressing invalid `config-changed` events. Unknown keys (including future options) are left untouched.
+
+## Forecast window and time handling
+
+The requested window starts at local midnight of the current calendar day and ends exclusively at local midnight after the third day. Each local midnight is resolved through `Intl.DateTimeFormat` in the selected IANA zone, so the UTC `start`/`end` timestamps stay correct on DST transition days.
+
+Stormglass events outside that window are filtered out. A response with valid JSON but no events inside the window is treated as empty rather than drawn as a blank chart. The curve may use synthetic edge anchors to extend smoothly to the plot edges; anchors are not markers and have no tooltips.
+
+A timer fires at local midnight (with a 1.5 second grace period) to roll the window forward. If the local date changes while a request is in flight, the result is shown and the new window is requested immediately.
+
+Times and dates in the chart, tooltips, warnings and editor use the card's resolved time zone and Home Assistant's locale/12-hour preference when available, falling back to US English formatting.
+
+## Chart interaction
+
+- **Hover** a marker to preview its tooltip; moving away hides it unless pinned.
+- **Click or tap** a marker to pin its tooltip. Click/tap the same marker again, or click/tap elsewhere on the card, to dismiss it.
+- **Keyboard:** Tab to a marker to focus it, `Enter` or `Space` toggles the pin, `ArrowLeft`/`ArrowRight` move between markers, `Home`/`End` jump to the first/last marker and `Escape` closes the tooltip without losing focus.
+- Tooltip content shows `HIGH TIDE` or `LOW TIDE`, the formatted local time and `Height: 1.42 m`.
+- Axis height labels use the configured datum's metres; high/low markers and the header refresh button are separate interactive controls.
+
+## Stormglass request and API-key exposure
+
+### Direct mode (default)
+
+The card sends a single request to the documented endpoint:
+
+```text
+GET https://api.stormglass.io/v2/tide/extremes/point
+Authorization: <api_key>
+Accept: application/json
+```
+
+Query parameters are limited to the documented tide-extremes parameters: `lat`, `lng`, `start`, `end` and, when not `MSL`, `datum`. The request uses `credentials: "omit"`, `cache: "no-store"` and a 20 second timeout. `source` and `params` are intentionally not sent: they are not documented parameters for this endpoint.
+
+**Important security note:** in direct mode the API key is part of the browser-side card configuration. Anyone who can view or edit the dashboard, inspect the browser's network traffic, or access the browser profile/storage may be able to read it. The card never puts the key in a URL, console output, error message or DOM text, and it never echoes raw Stormglass response bodies, but those measures cannot hide a key that the browser must send. Use a restricted Stormglass key for a trusted dashboard, or use proxy mode on shared systems.
+
+### Proxy mode (recommended for shared dashboards)
+
+Set `proxy_url` to a backend you control and omit `api_key` (or leave it empty). The browser then sends only the query parameters to your proxy and includes **no API key and no `Authorization` header**. The proxy validates the request, adds `Authorization: <api_key>` server-side and forwards it to Stormglass.
+
+Browser request shape:
+
+```text
+GET <proxy_url>?lat=-36.8485&lng=174.7635&start=2026-12-27T11:00:00Z&end=2026-12-30T11:00:00Z
+Accept: application/json
+```
+
+Expected backend contract:
+
+1. Accept `GET` (and respond to `OPTIONS` preflights). Use HTTPS, with CORS allowing only your Home Assistant origin. The card rejects embedded credentials in `proxy_url` and strips any fragment before storing it.
+2. Validate `lat` (`-90..90`), `lng` (`-180..180`), ISO-8601 `start`/`end` with `start < end`, and optional `datum`. Ignore any other query keys.
+3. Call `https://api.stormglass.io/v2/tide/extremes/point` with the same validated query and `Authorization: <api key>` plus `Accept: application/json`. Do not log URLs with secrets or upstream bodies.
+4. Relay successful JSON unchanged with `Cache-Control: no-store`. Preserve `402` and `429` (including a numeric `Retry-After` header on `429`) so the card can schedule retries correctly. Map other failures to safe JSON error responses without upstream bodies, stack traces or keys.
+
+A small reference implementation using only Node.js 20+ built-ins is included:
+
+```bash
+STORMGLASS_API_KEY=your-key \
+ALLOWED_ORIGIN=https://ha.example.com \
+PORT=8787 HOST=127.0.0.1 \
+node proxy/stormglass-proxy.js
+```
+
+Config for a same-host / reverse-proxied HTTPS deployment:
+
+```yaml
+type: custom:view-tide-card
+name: Auckland
+latitude: -36.8485
+longitude: 174.7635
+proxy_url: https://tides-proxy.example.com/stormglass
+```
+
+Environment variables: `STORMGLASS_API_KEY` (required), `PORT` (default `8787`), `HOST` (default `127.0.0.1`), `ALLOWED_ORIGIN` (exact Home Assistant origin when the proxy is cross-origin; required for browser cross-origin calls) and `STORMGLASS_UPSTREAM` (optional testing override). The example proxy refuses to start without a key, allows only `GET`/`OPTIONS`, rejects credentials/bad ranges/unknown methods, restricts CORS to `ALLOWED_ORIGIN`, caps response size, uses a 18 second upstream timeout and returns sanitized errors. It is a starting point, not a hardened public service; add authentication, rate limiting, monitoring and network restrictions appropriate to your deployment. Loopback HTTP URLs are accepted for local development only.
+
+## Errors, retries and stale forecasts
+
+Failures are classified into safe, static messages. The UI never renders raw response bodies, HTML or the API key, and no code logs the key.
+
+| Condition | Card behavior | Next automatic attempt |
+| --- | --- | --- |
+| `401` / `403` | “Stormglass API key rejected”; asks you to update `api_key`. | Normal refresh interval. |
+| `402` | “Daily API quota reached”; explains the quota resets at 00:00 UTC. | Just after the next UTC midnight (plus 5 seconds). |
+| `429` | “Too many requests”. | `Retry-After` header (seconds or HTTP date), otherwise 5 minutes. |
+| `408` / network failure / timeout | “Cannot reach Stormglass”. | Exponential backoff starting at 30 seconds, doubling up to 5 minutes and capped by `refresh_interval`. |
+| `5xx` | “Stormglass is temporarily unavailable”. | Same exponential backoff as network failures. |
+| Other `4xx`, malformed JSON/data, empty data or no in-window events | Safe error explaining the request/data issue. | Normal refresh interval. |
+
+The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the chart and tooltips remain usable. Manual refresh/retry bypasses the short reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
+
+A request signature is derived from coordinates, time zone, datum, credentials/proxy (the key is hashed, never stored in the signature) and window. Successful forecasts are reused for at most `min(refresh_interval, 60 s)` across cards/views, capped at 24 entries with a 10 minute maximum age. Render-only `hass` updates and theme changes do not refetch. Timers, animation frames, the `ResizeObserver`/window listener and shadow/document listeners are removed on disconnect.
+
+## Visual editor
+
+The card registers `<view-tide-card>` with `window.customCards`, `getStubConfig()` and `getConfigElement()`. The editor element `<view-tide-editor>` provides fields for every option, inline validation matching the card rules, an API-key show/hide button, timezone auto-detection hint and proxy-mode guidance. It emits `config-changed` only with valid configuration and preserves unknown keys. Re-rendering is skipped for echoes of its own emitted config so typing does not lose focus.
+
+## Development
+
+```bash
+npm install
+npm run build        # dist/view-tide-card.js
+npm run typecheck    # tsc --noEmit
+npm test             # 58 unit tests (node:test + tsx)
+npm run test:proxy   # 5 proxy tests
+npm run test:e2e     # 17 browser tests, writes tests/screenshots/
+npm run test:all     # typecheck + build + all test suites
+```
+
+Browser tests use `playwright-core` and launch an installed Chromium. They look for `CHROMIUM_PATH`, `CHROME_PATH` or `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, Playwright's executable path, then common system locations. To install Chromium via Playwright:
+
+```bash
+npx playwright-core install chromium
+# on CI also install OS dependencies
+npx playwright-core install --with-deps chromium
+```
+
+Run a subset with Node's test-name filter, for example:
+
+```bash
+node --test --test-name-pattern="local midnight" tests/e2e.mjs
+```
+
+### Project layout
+
+```text
+src/view-tide-card.ts     card lifecycle, cache/dedupe, timers, rendering, keyboard/tooltip, registration
+src/view-tide-editor.ts   <view-tide-editor> visual configuration form
+src/stormglass-api.ts     direct/proxy request, parsing and static error classification
+src/tide-chart.ts         chart model, Bézier geometry, label planning and SVG rendering
+src/tide-utils.ts         timezone detection, DST window math, formatting, escaping/redaction/hash
+src/styles.ts             shadow-DOM light/dark tokens and layout
+src/config.ts             validation, defaults, proxy URL checks and request signatures
+src/types.ts              shared types and constants
+proxy/stormglass-proxy.js reference server-side API-key proxy (Node.js 20+)
+tests/unit/               unit tests for utilities, config, API and chart
+tests/proxy.test.mjs      proxy behavior/security tests
+tests/e2e.mjs             Playwright browser tests and screenshot capture
+tests/harness/            local browser harness with mocked fetch and fake time
+tests/fixtures/           illustrative Auckland response fixture
+dist/view-tide-card.js    production bundle
+```
+
+### Test data limitation
+
+No live Stormglass credentials are included in this repository. Automated browser and unit tests use an **illustrative, hand-built Auckland fixture** (`tests/fixtures/auckland_stormglass.json`) served by a mocked `fetch`; the rendered charts, marker values and screenshots in tests are therefore not authenticated live Stormglass data and must not be presented as such. Request signing/headers, URL construction, response parsing and error handling are verified independently.
+
+## License
+
+MIT — see [LICENSE](LICENSE). The bundle includes `tz-lookup` (CC0-1.0) for offline coordinate-to-time-zone lookup.

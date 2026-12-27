@@ -1,0 +1,6 @@
+{
+  "name": "View Tide",
+  "render_readme": true,
+  "filename": "view-tide-card.js",
+  "homeassistant": "2024.6.0"
+}

@@ -1,0 +1,40 @@
+{
+  "name": "view-tide",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "View Tide - a three-day Stormglass tide forecast card and badge for Home Assistant.",
+  "license": "MIT",
+  "keywords": [
+    "home-assistant",
+    "hacs",
+    "lovelace",
+    "tide",
+    "stormglass",
+    "custom-card"
+  ],
+  "scripts": {
+    "build": "rollup -c",
+    "watch": "rollup -c -w",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/unit/*.test.ts",
+    "test:proxy": "node --test tests/proxy.test.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "test:all": "npm run typecheck && npm run build && npm test && npm run test:proxy && npm run test:e2e"
+  },
+  "dependencies": {
+    "tz-lookup": "^6.1.25"
+  },
+  "devDependencies": {
+    "@rollup/plugin-commonjs": "^29.1.2",
+    "@rollup/plugin-node-resolve": "^16.1.0",
+    "@rollup/plugin-terser": "^1.1.0",
+    "@rollup/plugin-typescript": "^12.4.0",
+    "@types/node": "^24.19.5",
+    "playwright-core": "^1.66.1",
+    "rollup": "^4.71.1",
+    "tslib": "^2.9.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

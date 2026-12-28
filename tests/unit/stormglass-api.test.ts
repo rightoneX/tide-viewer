@@ -552,6 +552,12 @@ test('describeTideError returns static copy for every kind and hides unknown err
     assert.equal(ui.message.includes(TEST_API_KEY), false);
   }
 
+  const empty = new TideApiError('empty', 'raw empty payload');
+  assert.match(describeTideError(empty, NOW).message, /this 2-day period/);
+  assert.match(describeTideError(empty, NOW, 1).message, /this 1-day period/);
+  assert.match(describeTideError(empty, NOW, 7).message, /this 7-day period/);
+  assert.match(describeTideError(empty, NOW, 0).message, /this 2-day period/);
+
   const unknown = describeTideError(new Error(`boom ${TEST_API_KEY}`), NOW);
   assert.equal(unknown.kind, 'network');
   assert.match(unknown.title, /Could not load/);

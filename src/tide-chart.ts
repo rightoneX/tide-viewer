@@ -1,5 +1,5 @@
 /**
- * Pure SVG chart model and renderer for the three-day tide forecast.
+ * Pure SVG chart model and renderer for the multi-day tide forecast.
  *
  * The x axis is real elapsed time across the full forecast window
  * [start, end), so uneven gaps between high and low tides appear at their true
@@ -143,7 +143,7 @@ export interface TideChartModel {
   ariaLabel: string;
 }
 
-const DEFAULT_ARIA_LABEL = 'Three day tide forecast chart';
+const DEFAULT_ARIA_LABEL = 'Tide forecast chart';
 
 function round2(value: number): number {
   const rounded = Math.round(value * 100) / 100;

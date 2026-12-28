@@ -91,13 +91,32 @@ test('getZonedParts and localDateKey respect the requested time zone', () => {
   assert.equal(getZonedParts(midnight, AUCKLAND).day, 29);
 });
 
-test('getForecastWindow returns the local calendar day plus two following days', () => {
-  const window = getForecastWindow(Date.UTC(2026, 11, 27, 23, 0, 0), AUCKLAND);
+test('getForecastWindow defaults to two local calendar days and supports a selected length', () => {
+  const now = Date.UTC(2026, 11, 27, 23, 0, 0);
+  const defaultWindow = getForecastWindow(now, AUCKLAND);
+  assert.deepEqual(
+    defaultWindow.days.map((day) => day.key),
+    ['2026-12-28', '2026-12-29']
+  );
+  // Auckland is UTC+13 in December: local midnight is 11:00 UTC the day before.
+  assert.equal(new Date(defaultWindow.start).toISOString(), '2026-12-27T11:00:00.000Z');
+  assert.equal(new Date(defaultWindow.end).toISOString(), '2026-12-29T11:00:00.000Z');
+  assert.equal(defaultWindow.days[0].start, defaultWindow.start);
+  assert.equal(defaultWindow.days[1].end, defaultWindow.end);
+  for (const day of defaultWindow.days) {
+    assert.equal(day.end - day.start, 24 * 60 * 60 * 1000);
+  }
+
+  const one = getForecastWindow(now, AUCKLAND, 1);
+  assert.deepEqual(one.days.map((day) => day.key), ['2026-12-28']);
+  assert.equal(new Date(one.start).toISOString(), '2026-12-27T11:00:00.000Z');
+  assert.equal(new Date(one.end).toISOString(), '2026-12-28T11:00:00.000Z');
+
+  const window = getForecastWindow(now, AUCKLAND, 3);
   assert.deepEqual(
     window.days.map((day) => day.key),
     ['2026-12-28', '2026-12-29', '2026-12-30']
   );
-  // Auckland is UTC+13 in December: local midnight is 11:00 UTC the day before.
   assert.equal(new Date(window.start).toISOString(), '2026-12-27T11:00:00.000Z');
   assert.equal(new Date(window.end).toISOString(), '2026-12-30T11:00:00.000Z');
   assert.equal(window.days[0].start, window.start);
@@ -107,6 +126,18 @@ test('getForecastWindow returns the local calendar day plus two following days',
   for (const day of window.days) {
     assert.equal(day.end - day.start, 24 * 60 * 60 * 1000);
   }
+
+  const seven = getForecastWindow(now, AUCKLAND, 7);
+  assert.equal(seven.days.length, 7);
+  assert.deepEqual(
+    seven.days.map((day) => day.key),
+    ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']
+  );
+  assert.equal(new Date(seven.end).toISOString(), '2027-01-03T11:00:00.000Z');
+  // Defensive clamping keeps utility callers inside the supported 1-7 range.
+  assert.equal(getForecastWindow(now, AUCKLAND, 0).days.length, 1);
+  assert.equal(getForecastWindow(now, AUCKLAND, 99).days.length, 7);
+  assert.equal(getForecastWindow(now, AUCKLAND, Number.NaN).days.length, 2);
 
   // 23:59 local is still the same local day; one minute later starts the next.
   const beforeMidnight = getForecastWindow(
@@ -122,7 +153,7 @@ test('getForecastWindow returns the local calendar day plus two following days',
   assert.equal(atMidnight.start - beforeMidnight.start, 24 * 60 * 60 * 1000);
 
   // Month and year boundaries roll over cleanly.
-  const newYear = getForecastWindow(Date.UTC(2026, 11, 30, 23, 0, 0), AUCKLAND);
+  const newYear = getForecastWindow(Date.UTC(2026, 11, 30, 23, 0, 0), AUCKLAND, 3);
   assert.deepEqual(
     newYear.days.map((day) => day.key),
     ['2026-12-31', '2027-01-01', '2027-01-02']
@@ -131,7 +162,7 @@ test('getForecastWindow returns the local calendar day plus two following days',
 
 test('forecast windows handle DST transitions with 23-hour and 25-hour days', () => {
   // Auckland DST starts 2026-09-27 02:00 -> 03:00 (23-hour day).
-  const spring = getForecastWindow(Date.UTC(2026, 8, 26, 20, 0, 0), AUCKLAND);
+  const spring = getForecastWindow(Date.UTC(2026, 8, 26, 20, 0, 0), AUCKLAND, 3);
   assert.deepEqual(
     spring.days.map((day) => day.key),
     ['2026-09-27', '2026-09-28', '2026-09-29']
@@ -142,7 +173,7 @@ test('forecast windows handle DST transitions with 23-hour and 25-hour days', ()
   assert.equal((spring.days[1].end - spring.days[1].start) / 3_600_000, 24);
 
   // Auckland DST ends 2026-04-05 03:00 -> 02:00 (25-hour day).
-  const autumn = getForecastWindow(Date.UTC(2026, 3, 4, 12, 0, 0), AUCKLAND);
+  const autumn = getForecastWindow(Date.UTC(2026, 3, 4, 12, 0, 0), AUCKLAND, 3);
   assert.deepEqual(
     autumn.days.map((day) => day.key),
     ['2026-04-05', '2026-04-06', '2026-04-07']
@@ -152,7 +183,7 @@ test('forecast windows handle DST transitions with 23-hour and 25-hour days', ()
   assert.equal((autumn.days[0].end - autumn.days[0].start) / 3_600_000, 25);
 
   // Northern hemisphere spring forward (New York, 2026-03-08).
-  const newYork = getForecastWindow(Date.UTC(2026, 2, 8, 12, 0, 0), 'America/New_York');
+  const newYork = getForecastWindow(Date.UTC(2026, 2, 8, 12, 0, 0), 'America/New_York', 3);
   assert.equal(newYork.days[0].key, '2026-03-08');
   assert.equal(new Date(newYork.start).toISOString(), '2026-03-08T05:00:00.000Z');
   assert.equal(new Date(newYork.days[0].end).toISOString(), '2026-03-09T04:00:00.000Z');
@@ -160,7 +191,7 @@ test('forecast windows handle DST transitions with 23-hour and 25-hour days', ()
 
   // Half-hour DST shift (Lord Howe Island, 2026-10-04). At 12:00 UTC on
   // 3 Oct it is still 22:30 local, so the 23.5-hour day is the second day.
-  const lordHowe = getForecastWindow(Date.UTC(2026, 9, 3, 12, 0, 0), 'Australia/Lord_Howe');
+  const lordHowe = getForecastWindow(Date.UTC(2026, 9, 3, 12, 0, 0), 'Australia/Lord_Howe', 3);
   assert.equal(lordHowe.days[0].key, '2026-10-03');
   assert.equal(lordHowe.days[1].key, '2026-10-04');
   assert.equal((lordHowe.days[1].end - lordHowe.days[1].start) / 3_600_000, 23.5);

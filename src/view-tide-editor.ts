@@ -16,10 +16,13 @@ import {
 } from './tide-utils';
 import {
   DEFAULT_CHART_HEIGHT,
+  DEFAULT_FORECAST_DAYS,
   DEFAULT_REFRESH_INTERVAL_MS,
   MAX_CHART_HEIGHT,
+  MAX_FORECAST_DAYS,
   MAX_REFRESH_INTERVAL_MS,
   MIN_CHART_HEIGHT,
+  MIN_FORECAST_DAYS,
   MIN_REFRESH_INTERVAL_MS,
   TIDE_DATUMS,
   type ConfigIssue,
@@ -36,6 +39,7 @@ interface EditorValues {
   proxyUrl: string;
   timezone: string;
   refreshInterval: string;
+  forecastDays: string;
   chartHeight: string;
   datum: string;
   showHeights: boolean;
@@ -61,6 +65,7 @@ function booleanValue(value: unknown, fallback: boolean): boolean {
 function readEditorValues(config: Record<string, unknown>): EditorValues {
   const refresh =
     config.refresh_interval ?? config.refresh_interval_minutes;
+  const forecastDays = config.forecast_days ?? config.days;
   const chartHeight = config.chart_height;
   const datumRaw = stringValue(config.datum).trim().toUpperCase();
   return {
@@ -74,6 +79,10 @@ function readEditorValues(config: Record<string, unknown>): EditorValues {
       refresh === undefined || refresh === null || refresh === ''
         ? String(DEFAULT_REFRESH_MINUTES)
         : stringValue(refresh),
+    forecastDays:
+      forecastDays === undefined || forecastDays === null || forecastDays === ''
+        ? String(DEFAULT_FORECAST_DAYS)
+        : stringValue(forecastDays),
     chartHeight:
       chartHeight === undefined || chartHeight === null || chartHeight === ''
         ? String(DEFAULT_CHART_HEIGHT)
@@ -96,6 +105,7 @@ function formState(config: Record<string, unknown>): string {
     proxyUrl: values.proxyUrl.trim(),
     timezone: values.timezone.trim(),
     refreshInterval: values.refreshInterval.trim(),
+    forecastDays: values.forecastDays.trim(),
     chartHeight: values.chartHeight.trim(),
     datum: values.datum.trim().toUpperCase(),
   });
@@ -433,6 +443,26 @@ export class ViewTideEditor extends HTMLElement {
     const tzPlaceholder = detected
       ? `Auto (${detected})`
       : 'Auto-detect from coordinates';
+    const dayCounts = Array.from(
+      { length: MAX_FORECAST_DAYS - MIN_FORECAST_DAYS + 1 },
+      (_, index) => MIN_FORECAST_DAYS + index
+    );
+    const forecastDaysRaw = values.forecastDays.trim();
+    const forecastDaysNumber = Number(forecastDaysRaw);
+    const forecastDaysIsKnown =
+      forecastDaysRaw !== '' &&
+      Number.isInteger(forecastDaysNumber) &&
+      dayCounts.includes(forecastDaysNumber);
+    const forecastDaysOptions =
+      dayCounts
+        .map(
+          (count) =>
+            `<option value="${count}"${forecastDaysRaw === String(count) ? ' selected' : ''}>${count} ${count === 1 ? 'day' : 'days'}</option>`
+        )
+        .join('') +
+      (forecastDaysIsKnown
+        ? ''
+        : `<option value="${escapeHtml(values.forecastDays)}" selected>${escapeHtml(values.forecastDays || 'Not set')} (invalid)</option>`);
     const validDatums = TIDE_DATUMS as readonly string[];
     const datumIsKnown = validDatums.includes(values.datum);
     const datumOptions =
@@ -447,7 +477,7 @@ export class ViewTideEditor extends HTMLElement {
     this._root.innerHTML = `
       <style>${EDITOR_STYLES}</style>
       <form class="vt-form" novalidate autocomplete="off">
-        <p class="vt-form-intro">Three-day Stormglass tide forecast. Required fields are marked; optional settings fall back to sensible defaults.</p>
+        <p class="vt-form-intro">Stormglass tide forecast. Required fields are marked; optional settings fall back to sensible defaults.</p>
         <div class="vt-grid">
           <label class="vt-field vt-field--wide">
             <span class="vt-label">Name</span>
@@ -501,6 +531,15 @@ export class ViewTideEditor extends HTMLElement {
             <span class="vt-label">Chart height (px)</span>
             <input class="vt-input" type="number" name="chart_height" value="${escapeHtml(values.chartHeight)}" min="${MIN_CHART_HEIGHT}" max="${MAX_CHART_HEIGHT}" step="1" inputmode="numeric" autocomplete="off" aria-describedby="vt-err-chart_height" />
             <span class="vt-error" id="vt-err-chart_height" data-error-for="chart_height" role="alert"></span>
+          </label>
+
+          <label class="vt-field vt-field--wide">
+            <span class="vt-label">Days to display</span>
+            <select class="vt-input" name="forecast_days" aria-describedby="vt-forecast-days-help vt-err-forecast_days">
+              ${forecastDaysOptions}
+            </select>
+            <span class="vt-help" id="vt-forecast-days-help">Number of local calendar days shown starting today (${MIN_FORECAST_DAYS}–${MAX_FORECAST_DAYS}). Defaults to ${DEFAULT_FORECAST_DAYS}.</span>
+            <span class="vt-error" id="vt-err-forecast_days" data-error-for="forecast_days" role="alert"></span>
           </label>
 
           <label class="vt-field vt-field--wide">
@@ -573,6 +612,7 @@ export class ViewTideEditor extends HTMLElement {
     // Canonicalize legacy aliases while editing.
     delete draft.time_zone;
     delete draft.refresh_interval_minutes;
+    delete draft.days;
 
     draft.name = text('name').trim();
     draft.latitude = parseNumericInput(text('latitude'));
@@ -600,6 +640,7 @@ export class ViewTideEditor extends HTMLElement {
     }
 
     draft.refresh_interval = parseNumericInput(text('refresh_interval'));
+    draft.forecast_days = parseNumericInput(text('forecast_days'));
     draft.chart_height = parseNumericInput(text('chart_height'));
     draft.datum = text('datum') || 'MSL';
     draft.show_heights = checked('show_heights');
@@ -659,6 +700,7 @@ export class ViewTideEditor extends HTMLElement {
       'proxy_url',
       'timezone',
       'refresh_interval',
+      'forecast_days',
       'chart_height',
       'datum',
       'show_times',

@@ -1,5 +1,5 @@
 /**
- * View Tide - a native Home Assistant custom card showing a three-day
+ * View Tide - a native Home Assistant custom card showing a multi-day
  * Stormglass tide forecast.
  *
  * Lifecycle summary:
@@ -45,6 +45,7 @@ import {
 } from './tide-utils';
 import {
   DEFAULT_CHART_HEIGHT,
+  DEFAULT_FORECAST_DAYS,
   DEFAULT_REFRESH_INTERVAL_MS,
   type ForecastWindow,
   type HassLike,
@@ -240,6 +241,7 @@ export class ViewTideCard extends HTMLElement {
       longitude: 174.7635,
       api_key: '',
       refresh_interval: DEFAULT_REFRESH_INTERVAL_MS / 60000,
+      forecast_days: DEFAULT_FORECAST_DAYS,
       chart_height: DEFAULT_CHART_HEIGHT,
       show_heights: false,
       show_times: true,
@@ -493,7 +495,7 @@ export class ViewTideCard extends HTMLElement {
       return;
     }
     const now = Date.now();
-    const window = getForecastWindow(now, config.timezone);
+    const window = getForecastWindow(now, config.timezone, config.forecastDays);
     const signature = requestSignature(config, window);
     const hasCurrentForecast =
       this._forecast !== null && this._forecastSignature === signature;
@@ -537,7 +539,7 @@ export class ViewTideCard extends HTMLElement {
     }
 
     const now = Date.now();
-    const window = getForecastWindow(now, config.timezone);
+    const window = getForecastWindow(now, config.timezone, config.forecastDays);
     const signature = requestSignature(config, window);
     const token = ++this._requestToken;
 
@@ -564,8 +566,8 @@ export class ViewTideCard extends HTMLElement {
         return;
       }
 
-      // Valid JSON with no events inside the requested three days is not
-      // useful as a forecast; treat it like an empty Stormglass response.
+      // Valid JSON with no events inside the requested days is not useful as
+      // a forecast; treat it like an empty Stormglass response.
       if (filterEventsForWindow(forecast.events, window).length === 0) {
         throw new TideApiError(
           'empty',
@@ -585,10 +587,14 @@ export class ViewTideCard extends HTMLElement {
       this._pinnedIndex = null;
       this._activeTooltipIndex = null;
 
-      const currentWindow = getForecastWindow(completedAt, config.timezone);
+      const currentWindow = getForecastWindow(
+        completedAt,
+        config.timezone,
+        config.forecastDays
+      );
       if (currentWindow.start !== window.start) {
         // The local date rolled over while the request was in flight. Show
-        // the fresh result and immediately fetch the new three-day window.
+        // the fresh result and immediately fetch the new forecast window.
         this._render();
         this._scheduleAt(500);
       } else {
@@ -605,7 +611,7 @@ export class ViewTideCard extends HTMLElement {
         return;
       }
       const failedAt = Date.now();
-      const uiError = describeTideError(error, failedAt);
+      const uiError = describeTideError(error, failedAt, config.forecastDays);
       this._loading = false;
       this._refreshing = false;
       this._failureCount += 1;
@@ -634,7 +640,7 @@ export class ViewTideCard extends HTMLElement {
     const error = this._error;
     const busy = this._loading || this._refreshing;
 
-    const title = `${config.name} 3 Day Tides`;
+    const title = `${config.name} ${config.forecastDays} Day Tides`;
     const refreshLabel = busy
       ? 'Refreshing tide forecast'
       : 'Refresh tide forecast';
@@ -658,7 +664,7 @@ export class ViewTideCard extends HTMLElement {
     } else if (error) {
       body += this._errorPanelHtml(error, ctx, busy, config.chartHeight);
     } else {
-      body += this._loadingPanelHtml(config.chartHeight);
+      body += this._loadingPanelHtml(config.chartHeight, config.forecastDays);
     }
 
     this._root.innerHTML =
@@ -680,7 +686,8 @@ export class ViewTideCard extends HTMLElement {
         this._forecastSignature = null;
         this._error = describeTideError(
           new TideApiError('malformed', 'The chart could not be rendered.'),
-          Date.now()
+          Date.now(),
+          config.forecastDays
         );
         this._errorSignature = null;
         this._render(false);
@@ -722,7 +729,7 @@ export class ViewTideCard extends HTMLElement {
         locale: ctx.locale,
         timezone: ctx.timezone,
         hour12: ctx.hour12,
-        ariaLabel: `${config.name} three day tide chart`,
+        ariaLabel: `${config.name} ${config.forecastDays} day tide chart`,
       });
     } catch {
       return false;
@@ -743,12 +750,12 @@ export class ViewTideCard extends HTMLElement {
     return true;
   }
 
-  private _loadingPanelHtml(chartHeight: number): string {
+  private _loadingPanelHtml(chartHeight: number, forecastDays: number): string {
     return (
       `<div class="vt-state" role="status" aria-live="polite" style="min-height:${Math.max(120, chartHeight)}px">` +
       `<div class="vt-spinner" aria-hidden="true"></div>` +
       `<div class="vt-state-title">Loading tide forecast…</div>` +
-      `<div class="vt-state-msg">Fetching three days of high and low tides.</div>` +
+      `<div class="vt-state-msg">Fetching ${forecastDays} ${forecastDays === 1 ? 'day' : 'days'} of high and low tides.</div>` +
       `</div>`
     );
   }
@@ -1199,7 +1206,7 @@ if (typeof window !== 'undefined') {
       type: 'view-tide-card',
       name: 'View Tide',
       description:
-        'Three-day Stormglass tide forecast with a smooth SVG chart, high/low markers and interactive tooltips.',
+        'Multi-day Stormglass tide forecast with a smooth SVG chart, high/low markers and interactive tooltips.',
       preview: true,
     });
   }

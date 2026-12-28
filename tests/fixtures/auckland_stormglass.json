@@ -1,5 +1,5 @@
 {
-  "_note": "Illustrative Stormglass-shaped fixture for Auckland (-36.8485, 174.7635), New Zealand (Pacific/Auckland). It is NOT a live Stormglass capture. Events cover local 27 Dec 2026 16:49 through 31 Dec 2026 01:04; the first and last two fall outside the 28-30 Dec three-day window and are used to verify filtering.",
+  "_note": "Illustrative Stormglass-shaped fixture for Auckland (-36.8485, 174.7635), New Zealand (Pacific/Auckland). It is NOT a live Stormglass capture. Events span local 27 Dec 2026 16:49 through 31 Dec 2026 01:04 so tests can verify filtering for 1-7 day forecast windows.",
   "meta": {
     "dailyQuota": 10,
     "requestCount": 1,

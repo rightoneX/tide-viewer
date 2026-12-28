@@ -1,15 +1,23 @@
 /**
  * Time zone, calendar and formatting helpers for View Tide.
  *
- * Stormglass works entirely in UTC. The card requests the three local calendar
- * days of the selected coastal location (converted to UTC instants) and formats
- * every timestamp in that location's IANA time zone. All calendar arithmetic
- * here is DST-aware and never relies on the browser's local time zone.
+ * Stormglass works entirely in UTC. The card requests the configured number of
+ * local calendar days of the selected coastal location (converted to UTC
+ * instants) and formats every timestamp in that location's IANA time zone. All
+ * calendar arithmetic here is DST-aware and never relies on the browser's local
+ * time zone.
  */
 
 import tzlookup from 'tz-lookup';
 
-import type { CalendarDay, ForecastWindow, HassLike } from './types';
+import {
+  DEFAULT_FORECAST_DAYS,
+  MAX_FORECAST_DAYS,
+  MIN_FORECAST_DAYS,
+  type CalendarDay,
+  type ForecastWindow,
+  type HassLike,
+} from './types';
 
 export interface ZonedParts {
   year: number;
@@ -245,19 +253,27 @@ function makeCalendarDay(
 }
 
 /**
- * The three consecutive local calendar days beginning with "today" in
- * `timezone`, plus the exclusive UTC end of the third day.
+ * Consecutive local calendar days beginning with "today" in `timezone`, plus
+ * the exclusive UTC end of the last day. Defaults to two days.
  */
-export function getForecastWindow(nowMs: number, timezone: string): ForecastWindow {
+export function getForecastWindow(
+  nowMs: number,
+  timezone: string,
+  forecastDays: number = DEFAULT_FORECAST_DAYS
+): ForecastWindow {
+  const requested = Math.trunc(forecastDays);
+  const dayCount = Number.isFinite(requested)
+    ? Math.min(MAX_FORECAST_DAYS, Math.max(MIN_FORECAST_DAYS, requested))
+    : DEFAULT_FORECAST_DAYS;
   const today = getZonedParts(nowMs, timezone);
   const days: CalendarDay[] = [];
-  for (let offset = 0; offset < 3; offset += 1) {
+  for (let offset = 0; offset < dayCount; offset += 1) {
     const date = addCalendarDays(today.year, today.month, today.day, offset);
     days.push(makeCalendarDay(date.year, date.month, date.day, timezone));
   }
   return {
     start: days[0].start,
-    end: days[2].end,
+    end: days[dayCount - 1].end,
     days,
   };
 }

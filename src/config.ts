@@ -11,10 +11,13 @@
 
 import {
   DEFAULT_CHART_HEIGHT,
+  DEFAULT_FORECAST_DAYS,
   DEFAULT_REFRESH_INTERVAL_MS,
   MAX_CHART_HEIGHT,
+  MAX_FORECAST_DAYS,
   MAX_REFRESH_INTERVAL_MS,
   MIN_CHART_HEIGHT,
+  MIN_FORECAST_DAYS,
   MIN_REFRESH_INTERVAL_MS,
   TIDE_DATUMS,
   type ConfigIssue,
@@ -127,6 +130,49 @@ function readOptionalNumber(
     return { value: fallback, configured: true };
   }
   return { value, configured: true };
+}
+
+function readForecastDays(
+  config: Record<string, unknown>,
+  issues: ConfigIssue[]
+): number {
+  const keys = ['forecast_days', 'days'] as const;
+  let raw: unknown;
+  let usedKey: string | null = null;
+  for (const key of keys) {
+    if (config[key] !== undefined && config[key] !== null && config[key] !== '') {
+      raw = config[key];
+      usedKey = key;
+      break;
+    }
+  }
+  if (usedKey === null) {
+    return DEFAULT_FORECAST_DAYS;
+  }
+
+  let value: number | null = null;
+  if (typeof raw === 'number') {
+    value = raw;
+  } else if (typeof raw === 'string' && raw.trim() !== '') {
+    const parsed = Number(raw.trim());
+    if (Number.isFinite(parsed)) {
+      value = parsed;
+    }
+  }
+
+  if (
+    value === null ||
+    !Number.isInteger(value) ||
+    value < MIN_FORECAST_DAYS ||
+    value > MAX_FORECAST_DAYS
+  ) {
+    issues.push({
+      field: 'forecast_days',
+      message: `forecast_days must be a whole number between ${MIN_FORECAST_DAYS} and ${MAX_FORECAST_DAYS}.`,
+    });
+    return DEFAULT_FORECAST_DAYS;
+  }
+  return value;
 }
 
 function readBoolean(
@@ -298,6 +344,9 @@ export function resolveConfig(
     issues
   );
 
+  // Number of local calendar days to fetch and display ---------------------
+  const forecastDays = readForecastDays(config, issues);
+
   // Chart height (pixels) --------------------------------------------------
   const chartHeight = readOptionalNumber(
     config,
@@ -340,6 +389,7 @@ export function resolveConfig(
       latitude ?? 'invalid',
       longitude ?? 'invalid',
       timezone,
+      forecastDays,
       datum,
       authPart,
     ].join('|')
@@ -356,6 +406,7 @@ export function resolveConfig(
     timezoneExplicit,
     refreshIntervalMs: Math.round(refresh.value * 60_000),
     refreshIntervalConfigured: refresh.configured,
+    forecastDays,
     chartHeight: Math.round(chartHeight.value),
     showHeights,
     showTimes,

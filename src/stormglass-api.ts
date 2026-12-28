@@ -19,6 +19,9 @@
  */
 
 import {
+  DEFAULT_FORECAST_DAYS,
+  MAX_FORECAST_DAYS,
+  MIN_FORECAST_DAYS,
   STORMGLASS_ENDPOINT,
   TIDE_DATUMS,
   type ErrorKind,
@@ -501,7 +504,17 @@ export async function fetchTideForecast(
  * Convert any thrown value into user-facing copy. No raw upstream message is
  * reused, which keeps keys and HTML out of the card UI.
  */
-export function describeTideError(error: unknown, nowMs = Date.now()): UiError {
+export function describeTideError(
+  error: unknown,
+  nowMs = Date.now(),
+  forecastDays: number = DEFAULT_FORECAST_DAYS
+): UiError {
+  const safeForecastDays =
+    Number.isInteger(forecastDays) &&
+    forecastDays >= MIN_FORECAST_DAYS &&
+    forecastDays <= MAX_FORECAST_DAYS
+      ? forecastDays
+      : DEFAULT_FORECAST_DAYS;
   if (error instanceof TideApiError) {
     switch (error.kind) {
       case 'auth':
@@ -566,8 +579,7 @@ export function describeTideError(error: unknown, nowMs = Date.now()): UiError {
         return {
           kind: 'empty',
           title: 'No tide events returned',
-          message:
-            'Stormglass returned no high or low tides for this three-day period.',
+          message: `Stormglass returned no high or low tides for this ${safeForecastDays}-day period.`,
           retryable: true,
         };
       case 'aborted':

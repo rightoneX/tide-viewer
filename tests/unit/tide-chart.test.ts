@@ -18,6 +18,8 @@ import { hashString } from '../../src/tide-utils';
 import type { TideEvent, TideForecast } from '../../src/types';
 import {
   AUCKLAND_TZ,
+  NOW,
+  approx,
   aucklandWindow,
   fixtureEvents,
   makeForecast,
@@ -505,6 +507,41 @@ test('day headings shrink from full to short to day-only at narrow widths', () =
   assert.ok(firstWidth > secondWidth);
 });
 
+test('selecting one, two or seven days changes the window bands and markers', () => {
+  const oneWindow = aucklandWindow(NOW, 1);
+  const one = build({}, makeForecast({ window: oneWindow }));
+  assert.equal(one.window.end, oneWindow.end);
+  assert.deepEqual(one.dayBands.map((band) => band.key), ['2026-12-28']);
+  assert.equal(one.markers.length, 4);
+  assert.equal(one.markers[0].event.time, Date.parse('2026-12-27T16:21:00Z'));
+  assert.equal(one.markers[3].event.time, Date.parse('2026-12-28T10:49:00Z'));
+
+  const twoWindow = aucklandWindow(NOW, 2);
+  const two = build({}, makeForecast({ window: twoWindow }));
+  assert.deepEqual(two.dayBands.map((band) => band.key), ['2026-12-28', '2026-12-29']);
+  assert.equal(two.markers.length, 7);
+  assert.equal(two.markers[0].fullTime, '5:21 AM');
+  assert.equal(two.markers[6].fullTime, '6:11 PM');
+  assert.equal(two.markers[6].event.time, Date.parse('2026-12-29T05:11:00Z'));
+
+  const sevenWindow = aucklandWindow(NOW, 7);
+  const seven = build({}, makeForecast({ window: sevenWindow }));
+  assert.deepEqual(
+    seven.dayBands.map((band) => band.key),
+    ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']
+  );
+  assert.equal(seven.markers.length, fixtureEvents().length - 2);
+  for (const band of seven.dayBands) {
+    assert.ok(band.x1 > band.x0, 'every selected day gets horizontal space');
+    assert.ok(band.headingX >= 0 && band.headingX <= seven.width);
+  }
+  const totalBandWidth = seven.dayBands.reduce((sum, band) => sum + (band.x1 - band.x0), 0);
+  approx(totalBandWidth, seven.plot.width);
+  const lastBand = seven.dayBands[seven.dayBands.length - 1];
+  const lastMarker = seven.markers[seven.markers.length - 1];
+  assert.ok(lastBand.x1 > lastMarker.x);
+});
+
 test('optional height labels stay inside the plot and avoid each other', () => {
   const hidden = build({ showHeights: false });
   assert.deepEqual(hidden.heightLabels, []);
@@ -629,7 +666,7 @@ test('model generation is deterministic and supports partial-day windows with 5-
   const first = build();
   const second = build();
   assert.deepEqual(first, second);
-  assert.equal(first.ariaLabel, 'Three day tide forecast chart');
+  assert.equal(first.ariaLabel, 'Tide forecast chart');
   assert.equal(hashString(first.curvePath), hashString(second.curvePath));
 
   // Many closely spaced events still yield a valid chart and bounded labels.

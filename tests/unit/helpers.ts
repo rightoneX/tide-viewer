@@ -63,8 +63,8 @@ export function makeValidConfig(
   return resolved;
 }
 
-export function aucklandWindow(now = NOW): ForecastWindow {
-  return getForecastWindow(now, AUCKLAND_TZ);
+export function aucklandWindow(now = NOW, forecastDays = 3): ForecastWindow {
+  return getForecastWindow(now, AUCKLAND_TZ, forecastDays);
 }
 
 export function makeForecast(

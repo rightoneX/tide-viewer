@@ -1,12 +1,12 @@
 # View Tide
 
-A native Home Assistant custom Lovelace card that draws a three-day Stormglass tide forecast. It renders a responsive SVG chart with high and low tide markers, real elapsed-time spacing, hover/tap/keyboard tooltips, a visual configuration editor and light/dark Home Assistant theming.
+A native Home Assistant custom Lovelace card that draws a configurable multi-day Stormglass tide forecast (two days by default). It renders a responsive SVG chart with high and low tide markers, real elapsed-time spacing, hover/tap/keyboard tooltips, a visual configuration editor and light/dark Home Assistant theming.
 
 The chart is a dependency-light TypeScript custom element built into a single IIFE bundle (`dist/view-tide-card.js`) with no runtime CDN or framework requirement.
 
 ## Features
 
-- **Three local calendar days** — today plus the two following days in the configured time zone, with local midnight converted to UTC correctly across DST changes.
+- **Configurable local calendar days** — choose 1 to 7 days starting today (default 2), with each local midnight converted to UTC correctly across DST changes.
 - **Real time axis** — events are positioned by timestamp, not evenly spaced; the chart resizes with the card and degrades labels gracefully on narrow screens.
 - **Smooth tide curve** — cubic Bézier path with zero-slope tangents at every high and low, subtle area fill, thin gridlines and uppercase day headings.
 - **Distinct markers and tooltips** — solid dot for high tide, ringed dot for low tide, guide line to the plot floor. Hover, tap or keyboard focus shows the tide type, time and height.
@@ -54,13 +54,14 @@ latitude: -36.8485
 longitude: 174.7635
 api_key: !secret stormglass_api_key
 refresh_interval: 30
+forecast_days: 2
 chart_height: 164
 show_heights: false
 show_times: true
 datum: MSL
 ```
 
-`!secret` works because Home Assistant resolves it before passing the config to the card. The card title is always `<name> 3 Day Tides`.
+`!secret` works because Home Assistant resolves it before passing the config to the card. The card title is `<name> <N> Day Tides`, where `<N>` is the chosen `forecast_days` value (default `2`).
 
 ### Options
 
@@ -74,6 +75,7 @@ datum: MSL
 | `proxy_url` | no | — | Backend proxy base URL. Must be HTTPS, except loopback `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Credentials and fragments are rejected/removed. |
 | `timezone` (alias `time_zone`) | no | auto | IANA time zone such as `Pacific/Auckland`. Auto-detection uses the coordinates offline (`tz-lookup`), then Home Assistant's configured `time_zone`, then the browser zone. |
 | `refresh_interval` (alias `refresh_interval_minutes`) | no | `30` | Auto-refresh interval in minutes, from `1` to `1440`. |
+| `forecast_days` (alias `days`) | no | `2` | Number of local calendar days to fetch and display starting today, as a whole number from `1` to `7`. |
 | `chart_height` | no | `164` | Total SVG chart height in CSS pixels, from `136` to `420`. |
 | `show_heights` | no | `false` | Show the tide height in metres beside each marker. |
 | `show_times` | no | `true` | Show local-time labels below the plot. Labels are collision-planned across staggered rows and never rotated; extreme widths drop only labels that cannot fit. |
@@ -83,7 +85,7 @@ Invalid settings throw a readable configuration error from `setConfig`, and the 
 
 ## Forecast window and time handling
 
-The requested window starts at local midnight of the current calendar day and ends exclusively at local midnight after the third day. Each local midnight is resolved through `Intl.DateTimeFormat` in the selected IANA zone, so the UTC `start`/`end` timestamps stay correct on DST transition days.
+The requested window starts at local midnight of the current calendar day and ends exclusively at local midnight after the configured `forecast_days` (default `2`). Each local midnight is resolved through `Intl.DateTimeFormat` in the selected IANA zone, so the UTC `start`/`end` timestamps stay correct on DST transition days. Changing `forecast_days` updates the request window, chart headings/markers, title, loading/error copy and chart description.
 
 Stormglass events outside that window are filtered out. A response with valid JSON but no events inside the window is treated as empty rather than drawn as a blank chart. The curve may use synthetic edge anchors to extend smoothly to the plot edges; anchors are not markers and have no tooltips.
 
@@ -122,7 +124,7 @@ Set `proxy_url` to a backend you control and omit `api_key` (or leave it empty).
 Browser request shape:
 
 ```text
-GET <proxy_url>?lat=-36.8485&lng=174.7635&start=2026-12-27T11:00:00Z&end=2026-12-30T11:00:00Z
+GET <proxy_url>?lat=-36.8485&lng=174.7635&start=2026-12-27T11:00:00Z&end=2026-12-29T11:00:00Z
 Accept: application/json
 ```
 
@@ -169,11 +171,11 @@ Failures are classified into safe, static messages. The UI never renders raw res
 
 The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the chart and tooltips remain usable. Manual refresh/retry bypasses the short reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
 
-A request signature is derived from coordinates, time zone, datum, credentials/proxy (the key is hashed, never stored in the signature) and window. Successful forecasts are reused for at most `min(refresh_interval, 60 s)` across cards/views, capped at 24 entries with a 10 minute maximum age. Render-only `hass` updates and theme changes do not refetch. Timers, animation frames, the `ResizeObserver`/window listener and shadow/document listeners are removed on disconnect.
+A request signature is derived from coordinates, time zone, forecast days, datum, credentials/proxy (the key is hashed, never stored in the signature) and window. Successful forecasts are reused for at most `min(refresh_interval, 60 s)` across cards/views, capped at 24 entries with a 10 minute maximum age. Render-only `hass` updates and theme changes do not refetch. Timers, animation frames, the `ResizeObserver`/window listener and shadow/document listeners are removed on disconnect.
 
 ## Visual editor
 
-The card registers `<view-tide-card>` with `window.customCards`, `getStubConfig()` and `getConfigElement()`. The editor element `<view-tide-editor>` provides fields for every option, inline validation matching the card rules, an API-key show/hide button, timezone auto-detection hint and proxy-mode guidance. It emits `config-changed` only with valid configuration and preserves unknown keys. Re-rendering is skipped for echoes of its own emitted config so typing does not lose focus.
+The card registers `<view-tide-card>` with `window.customCards`, `getStubConfig()` and `getConfigElement()`. The editor element `<view-tide-editor>` provides fields for every option (including a 1–7 day selector defaulting to 2 days), inline validation matching the card rules, an API-key show/hide button, timezone auto-detection hint and proxy-mode guidance. It emits `config-changed` only with valid configuration and preserves unknown keys. Re-rendering is skipped for echoes of its own emitted config so typing does not lose focus.
 
 ## Development
 
@@ -181,9 +183,9 @@ The card registers `<view-tide-card>` with `window.customCards`, `getStubConfig(
 npm install
 npm run build        # dist/view-tide-card.js
 npm run typecheck    # tsc --noEmit
-npm test             # 58 unit tests (node:test + tsx)
+npm test             # 59 unit tests (node:test + tsx)
 npm run test:proxy   # 5 proxy tests
-npm run test:e2e     # 17 browser tests, writes tests/screenshots/
+npm run test:e2e     # 18 browser tests, writes tests/screenshots/
 npm run test:all     # typecheck + build + all test suites
 ```
 

@@ -36,9 +36,9 @@ export interface CalendarDay {
 export interface ForecastWindow {
   /** Start of the first requested calendar day (UTC epoch milliseconds). */
   start: number;
-  /** Exclusive end of the third requested calendar day. */
+  /** Exclusive end of the last requested calendar day. */
   end: number;
-  /** The three requested local calendar days. */
+  /** The requested local calendar days, beginning with today. */
   days: CalendarDay[];
 }
 
@@ -72,6 +72,7 @@ export type ConfigIssueField =
   | 'timezone'
   | 'proxy_url'
   | 'refresh_interval'
+  | 'forecast_days'
   | 'chart_height'
   | 'show_heights'
   | 'show_times'
@@ -94,6 +95,7 @@ export interface ResolvedConfig {
   timezoneExplicit: boolean;
   refreshIntervalMs: number;
   refreshIntervalConfigured: boolean;
+  forecastDays: number;
   chartHeight: number;
   showHeights: boolean;
   showTimes: boolean;
@@ -137,6 +139,9 @@ export interface HassLike {
 }
 
 export const DEFAULT_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+export const DEFAULT_FORECAST_DAYS = 2;
+export const MIN_FORECAST_DAYS = 1;
+export const MAX_FORECAST_DAYS = 7;
 export const DEFAULT_CHART_HEIGHT = 164;
 export const MIN_CHART_HEIGHT = 136;
 export const MAX_CHART_HEIGHT = 420;

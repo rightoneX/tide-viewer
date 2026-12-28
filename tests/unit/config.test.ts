@@ -9,10 +9,13 @@ import {
 } from '../../src/config';
 import {
   DEFAULT_CHART_HEIGHT,
+  DEFAULT_FORECAST_DAYS,
   DEFAULT_REFRESH_INTERVAL_MS,
   MAX_CHART_HEIGHT,
+  MAX_FORECAST_DAYS,
   MAX_REFRESH_INTERVAL_MS,
   MIN_CHART_HEIGHT,
+  MIN_FORECAST_DAYS,
   type ConfigIssue,
 } from '../../src/types';
 import {
@@ -39,6 +42,8 @@ test('minimal direct configuration resolves defaults', () => {
   assert.equal(config.timezoneExplicit, false);
   assert.equal(config.refreshIntervalMs, DEFAULT_REFRESH_INTERVAL_MS);
   assert.equal(config.refreshIntervalConfigured, false);
+  assert.equal(config.forecastDays, DEFAULT_FORECAST_DAYS);
+  assert.equal(config.forecastDays, 2);
   assert.equal(config.chartHeight, DEFAULT_CHART_HEIGHT);
   assert.equal(config.showHeights, false);
   assert.equal(config.showTimes, true);
@@ -161,10 +166,34 @@ test('optional numeric settings are normalized, validated and rounded', () => {
   assert.equal(fractional.chartHeight, 181);
   assert.equal(fractional.refreshIntervalMs, 90_000);
 
-  const emptyFallback = makeConfig({ chart_height: '', refresh_interval: null });
+  const emptyFallback = makeConfig({
+    chart_height: '',
+    refresh_interval: null,
+    forecast_days: '',
+    days: null,
+  });
   assert.deepEqual(emptyFallback.issues, []);
   assert.equal(emptyFallback.chartHeight, DEFAULT_CHART_HEIGHT);
   assert.equal(emptyFallback.refreshIntervalConfigured, false);
+  assert.equal(emptyFallback.forecastDays, DEFAULT_FORECAST_DAYS);
+
+  // Forecast length accepts whole numbers (or numeric strings) from 1 to 7,
+  // with the shorter `days` alias supported while `forecast_days` wins.
+  assert.equal(makeConfig({ forecast_days: 1 }).forecastDays, 1);
+  assert.equal(makeConfig({ forecast_days: '5' }).forecastDays, 5);
+  assert.equal(makeConfig({ days: 4 }).forecastDays, 4);
+  assert.equal(makeConfig({ forecast_days: 3, days: 6 }).forecastDays, 3);
+  assert.equal(makeConfig({ forecast_days: 4.0 }).forecastDays, 4);
+  for (const bad of [0, 8, 2.5, MIN_FORECAST_DAYS - 1, MAX_FORECAST_DAYS + 1, 'two', true, -3, Infinity, NaN]) {
+    const config = makeConfig({ forecast_days: bad });
+    const issues = fieldIssues(config.issues, 'forecast_days');
+    assert.equal(issues.length, 1, `forecast_days=${String(bad)} should be invalid`);
+    assert.equal(issues[0].message, 'forecast_days must be a whole number between 1 and 7.');
+    assert.equal(config.forecastDays, DEFAULT_FORECAST_DAYS);
+  }
+  for (const good of [MIN_FORECAST_DAYS, MAX_FORECAST_DAYS]) {
+    assert.equal(makeConfig({ forecast_days: good }).forecastDays, good);
+  }
 
   for (const bad of [0, 0.5, 1441, 'soon', true, -5]) {
     const config = makeConfig({ refresh_interval: bad });
@@ -339,6 +368,8 @@ test('fetchKey changes only when request-relevant settings change', () => {
     show_times: false,
   });
   assert.equal(displayOnly.fetchKey, base.fetchKey);
+  assert.notEqual(displayOnly.fetchKey, makeConfig({ forecast_days: 3 }).fetchKey);
+  assert.notEqual(displayOnly.fetchKey, makeConfig({ forecast_days: 1 }).fetchKey);
   assert.notEqual(displayOnly.fetchKey, makeConfig({ latitude: -36.9 }).fetchKey);
   assert.notEqual(displayOnly.fetchKey, makeConfig({ longitude: 174.8 }).fetchKey);
   assert.notEqual(displayOnly.fetchKey, makeConfig({ api_key: 'different-key' }).fetchKey);

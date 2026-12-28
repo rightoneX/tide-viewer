@@ -480,6 +480,7 @@ test('registers the card, card picker metadata and stub configuration', async ()
       longitude: 174.7635,
       api_key: '',
       refresh_interval: 30,
+      forecast_days: 2,
       chart_height: 164,
       show_heights: false,
       show_times: true,
@@ -498,12 +499,12 @@ test('registers the card, card picker metadata and stub configuration', async ()
   }
 });
 
-test('renders a three-day chart from the forecast with real elapsed-time axis and safe request', async () => {
+test('renders the default two-day chart from the forecast with real elapsed-time axis and safe request', async () => {
   const session = await openPage({ stageWidth: 754 }); // 730 px card, reference width
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     await waitForCallCount(page, 1);
 
     const request = (await calls(page))[0];
@@ -513,7 +514,7 @@ test('renders a three-day chart from the forecast with real elapsed-time axis an
     assert.equal(url.searchParams.get('lat'), '-36.8485');
     assert.equal(url.searchParams.get('lng'), '174.7635');
     assert.equal(url.searchParams.get('start'), '2026-12-27T11:00:00Z');
-    assert.equal(url.searchParams.get('end'), '2026-12-30T11:00:00Z');
+    assert.equal(url.searchParams.get('end'), '2026-12-29T11:00:00Z');
     assert.equal(url.searchParams.has('source'), false);
     assert.equal(url.searchParams.has('params'), false);
     assert.equal(request.url.includes(API_KEY), false, 'API key must not be in the URL');
@@ -526,7 +527,7 @@ test('renders a three-day chart from the forecast with real elapsed-time axis an
     assert.equal(request.headers['x-api-key'], undefined);
 
     const info = await inspectCard(page);
-    assert.equal(info.title.text, 'Auckland 3 Day Tides');
+    assert.equal(info.title.text, 'Auckland 2 Day Tides');
     assert.equal(info.title.fontSize, '20px');
     assert.equal(info.title.fontWeight, '700');
     assert.equal(info.title.color, 'rgb(27, 36, 56)');
@@ -535,7 +536,7 @@ test('renders a three-day chart from the forecast with real elapsed-time axis an
     assert.equal(info.svg.widthAttr, '100%');
     assert.equal(info.svg.preserveAspectRatio, 'none');
     assert.equal(info.svg.role, 'group');
-    assert.equal(info.svg.ariaLabel, 'Auckland three day tide chart');
+    assert.equal(info.svg.ariaLabel, 'Auckland 2 day tide chart');
     assert.equal(info.svg.viewBox, `0 0 ${info.mountWidth} 164`);
     assert.ok(Math.abs(info.svg.rect.width - info.mountWidth) < 0.6);
     assert.equal(Math.round(info.svg.rect.height), 164);
@@ -547,18 +548,18 @@ test('renders a three-day chart from the forecast with real elapsed-time axis an
 
     assert.deepEqual(
       info.headings.map((heading) => heading.text),
-      ['MON 28 DEC', 'TUE 29 DEC', 'WED 30 DEC']
+      ['MON 28 DEC', 'TUE 29 DEC']
     );
     assert.deepEqual(info.axisLabels, ['-2m', '0m', '2m']);
-    assert.equal(info.markers.length, 11);
-    assert.equal(info.timeLabels.length, 11);
-    assert.equal(info.guides, 11);
+    assert.equal(info.markers.length, 7);
+    assert.equal(info.timeLabels.length, 7);
+    assert.equal(info.guides, 7);
     assert.equal(info.heightLabels.length, 0);
 
     const highs = info.markers.filter((marker) => marker.className.includes('vt-marker--high'));
     const lows = info.markers.filter((marker) => marker.className.includes('vt-marker--low'));
-    assert.equal(highs.length, 5);
-    assert.equal(lows.length, 6);
+    assert.equal(highs.length, 3);
+    assert.equal(lows.length, 4);
     assert.equal(highs[0].dotFill, 'rgb(78, 124, 242)');
     assert.equal(lows[0].dotFill, 'rgb(255, 255, 255)');
     for (const marker of info.markers) {
@@ -576,19 +577,21 @@ test('renders a three-day chart from the forecast with real elapsed-time axis an
       'High tide, Monday, December 28, 2026, 11:32 AM, height 1.49 m'
     );
     assert.equal(
-      info.markers[10].ariaLabel,
-      'Low tide, Wednesday, December 30, 2026, 6:58 PM, height -1.18 m'
+      info.markers[6].ariaLabel,
+      'Low tide, Tuesday, December 29, 2026, 6:11 PM, height -1.29 m'
     );
     // First event's local time (5:21am) and the out-of-window events never leak in.
     assert.equal(info.timeLabels[0].text, '5:21am');
     assert.equal(info.bodyText.includes('4:49pm'), false);
+    assert.equal(info.bodyText.includes('6:58pm'), false);
+    assert.equal(info.bodyText.includes('12:19am'), false);
     assert.equal(info.bodyText.includes('1:04am'), false);
     // Events are spaced by real elapsed time: 6h11m gap, then 6h06m gap.
     const centerX = (marker) => (marker.dot.left + marker.dot.right) / 2;
     const gap1 = centerX(info.markers[1]) - centerX(info.markers[0]);
     const gap2 = centerX(info.markers[2]) - centerX(info.markers[1]);
     assert.ok(gap2 < gap1, `expected 6h06m gap (${gap2}) < 6h11m gap (${gap1})`);
-    assert.ok(centerX(info.markers[10]) > centerX(info.markers[9]));
+    assert.ok(centerX(info.markers[6]) > centerX(info.markers[5]));
 
     assert.equal(info.shadowHtml.includes(API_KEY), false, 'card markup must not contain the key');
     assertNoOverflow(await overflowState(page), 'desktop');
@@ -600,12 +603,86 @@ test('renders a three-day chart from the forecast with real elapsed-time axis an
   }
 });
 
+test('forecast_days selects 1, 3, 4 (days alias) or 7 days and updates the title, chart and request', async () => {
+  const session = await openPage({ stageWidth: 900 });
+  const { page } = session;
+  try {
+    await mountCard(page, 'a', { forecast_days: 1 });
+    await mountCard(page, 'b', { forecast_days: 3 });
+    await mountCard(page, 'c', { forecast_days: 7 });
+    await mountCard(page, 'd', { days: 4 });
+    await waitForChart(page, 'a', 4);
+    await waitForChart(page, 'b', 11);
+    await waitForChart(page, 'c', 12);
+    await waitForChart(page, 'd', 12);
+    await waitForCallCount(page, 4);
+
+    const requestList = await calls(page);
+    assert.ok(requestList.every((call) => call.query.start === '2026-12-27T11:00:00Z'));
+    assert.deepEqual(
+      requestList.map((call) => call.query.end).sort(),
+      [
+        '2026-12-28T11:00:00Z',
+        '2026-12-30T11:00:00Z',
+        '2026-12-31T11:00:00Z',
+        '2027-01-03T11:00:00Z',
+      ]
+    );
+
+    const one = await inspectCard(page, 'a');
+    assert.equal(one.title.text, 'Auckland 1 Day Tides');
+    assert.equal(one.svg.ariaLabel, 'Auckland 1 day tide chart');
+    assert.deepEqual(one.headings.map((heading) => heading.text), ['MON 28 DEC']);
+    assert.equal(one.markers.length, 4);
+    assert.equal(one.timeLabels.length, 4);
+    assert.equal(one.guides, 4);
+    assert.ok(one.markers[3].ariaLabel.endsWith('height 1.61 m'));
+
+    const three = await inspectCard(page, 'b');
+    assert.equal(three.title.text, 'Auckland 3 Day Tides');
+    assert.deepEqual(
+      three.headings.map((heading) => heading.text),
+      ['MON 28 DEC', 'TUE 29 DEC', 'WED 30 DEC']
+    );
+    assert.equal(three.markers.length, 11);
+    assert.equal(three.timeLabels.length, 11);
+
+    const four = await inspectCard(page, 'd');
+    assert.equal(four.title.text, 'Auckland 4 Day Tides');
+    assert.equal(four.svg.ariaLabel, 'Auckland 4 day tide chart');
+    assert.equal(four.headings.length, 4);
+    assert.deepEqual(four.headings.map((heading) => heading.text), [
+      'MON 28 DEC',
+      'TUE 29 DEC',
+      'WED 30 DEC',
+      'THU 31 DEC',
+    ]);
+    assert.equal(four.markers.length, 12);
+    assert.ok(four.markers[11].ariaLabel.endsWith('height 1.46 m'));
+
+    const seven = await inspectCard(page, 'c');
+    assert.equal(seven.title.text, 'Auckland 7 Day Tides');
+    assert.equal(seven.svg.ariaLabel, 'Auckland 7 day tide chart');
+    assert.equal(seven.headings.length, 7);
+    assert.ok(seven.headings[0].text.includes('28') && seven.headings[0].text.includes('DEC'));
+    assert.ok(seven.headings[6].text.includes('3') && seven.headings[6].text.includes('JAN'));
+    assert.equal(seven.markers.length, 12);
+    assert.equal(seven.guides, 12);
+    assertNoOverflow(await overflowState(page), 'forecast day options');
+    await page.locator('#wrap-c view-tide-card').screenshot({
+      path: path.join(SCREENSHOTS_DIR, 'desktop-seven-days.png'),
+    });
+  } finally {
+    await session.close();
+  }
+});
+
 test('does not refetch on unrelated hass updates, theme changes or quick remount', async () => {
   const session = await openPage({ stageWidth: 754 });
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     await waitForCallCount(page, 1);
 
     // Unrelated state updates re-use the same rendered forecast.
@@ -631,7 +708,7 @@ test('does not refetch on unrelated hass updates, theme changes or quick remount
     assert.equal(dark.title.color, 'rgb(238, 242, 250)');
     assert.equal(dark.plotFill, 'rgb(27, 41, 61)');
     assert.equal(dark.curveStroke, 'rgb(138, 169, 255)');
-    assert.equal(dark.markers.length, 11);
+    assert.equal(dark.markers.length, 7);
     await page.waitForTimeout(80);
     assert.equal((await calls(page)).length, 1);
     assertNoOverflow(await overflowState(page), 'desktop dark');
@@ -652,11 +729,11 @@ test('does not refetch on unrelated hass updates, theme changes or quick remount
     // Remounting inside the short reuse window uses the in-memory cache.
     await page.evaluate(() => window.__vtHarness.unmountCard('a'));
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     await page.waitForTimeout(80);
     assert.equal((await calls(page)).length, 1, 'quick remount should not issue another request');
     const remounted = await inspectCard(page);
-    assert.equal(remounted.markers.length, 11);
+    assert.equal(remounted.markers.length, 7);
     assert.equal(remounted.dark, 'false');
   } finally {
     await session.close();
@@ -668,7 +745,7 @@ test('hover, pinned click and outside click drive the high/low tooltip', async (
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
 
     await hoverMarker(page, HIGH_MARKER.index);
     await waitForTooltipVisible(page);
@@ -722,7 +799,7 @@ test('touch taps pin, switch and dismiss the tooltip on a mobile viewport', asyn
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     assertNoOverflow(await overflowState(page), 'touch mobile');
 
     // A tap pins the tooltip; no hover state is required on touch screens.
@@ -769,7 +846,7 @@ test('keyboard focus, Enter/Space, arrow/Home/End navigation and Escape operate 
     });
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
 
     await page.locator('#wrap-a view-tide-card .vt-marker[data-index="0"]').focus();
     await waitForTooltipVisible(page);
@@ -794,14 +871,14 @@ test('keyboard focus, Enter/Space, arrow/Home/End navigation and Escape operate 
       () =>
         document.querySelector('#wrap-a view-tide-card')?.shadowRoot?.querySelector('.vt-tooltip-type')
           ?.textContent === 'LOW TIDE' &&
-        document.querySelector('#wrap-a view-tide-card')?.shadowRoot?.activeElement?.getAttribute('data-index') === '10'
+        document.querySelector('#wrap-a view-tide-card')?.shadowRoot?.activeElement?.getAttribute('data-index') === '6'
     );
-    assert.equal(await focusedMarker(), 10);
+    assert.equal(await focusedMarker(), 6);
     const endTip = await inspectTooltip(page);
     assert.equal(endTip.hidden, false);
-    assert.deepEqual(endTip.active, [10]);
-    assert.ok(endTip.text.replace(/\s+/g, ' ').includes('Time: 6:58 PM'));
-    assert.ok(endTip.text.replace(/\s+/g, ' ').includes('Height: -1.18 m'));
+    assert.deepEqual(endTip.active, [6]);
+    assert.ok(endTip.text.replace(/\s+/g, ' ').includes('Time: 6:11 PM'));
+    assert.ok(endTip.text.replace(/\s+/g, ' ').includes('Height: -1.29 m'));
 
     await page.keyboard.press('Home');
     await page.waitForFunction(
@@ -838,7 +915,7 @@ test('keyboard focus, Enter/Space, arrow/Home/End navigation and Escape operate 
     assert.equal(await focusedMarker(), 0);
     await page.keyboard.press('End');
     await page.keyboard.press('ArrowRight');
-    assert.equal(await focusedMarker(), 10);
+    assert.equal(await focusedMarker(), 6);
   } finally {
     await session.close();
   }
@@ -849,7 +926,7 @@ test('chart resizes with its host width while keeping geometry and overflow inta
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
 
     const measureAt = async (stageWidth) => {
       await page.evaluate((width) => window.__vtHarness.setStageWidth(width), stageWidth);
@@ -879,18 +956,18 @@ test('chart resizes with its host width while keeping geometry and overflow inta
     assert.equal(wide.svg.heightAttr, '164');
     assert.ok(Math.abs(wide.svg.rect.width - wide.mountWidth) < 0.6);
     assert.ok(Math.abs(wide.svg.rect.height - 164) < 0.6);
-    assert.equal(wide.markers.length, 11);
+    assert.equal(wide.markers.length, 7);
 
     const medium = await measureAt(500);
     assert.equal(medium.mountWidth, 442);
     assert.equal(medium.svg.viewBox, '0 0 442 164');
-    assert.equal(medium.markers.length, 11);
+    assert.equal(medium.markers.length, 7);
     assert.ok(medium.plot.left > medium.svg.rect.left && medium.plot.right <= medium.svg.rect.right + 0.5);
 
     const narrow = await measureAt(320);
     assert.equal(narrow.mountWidth, 262);
     assert.equal(narrow.svg.viewBox, '0 0 262 164');
-    assert.equal(narrow.markers.length, 11);
+    assert.equal(narrow.markers.length, 7);
     assert.ok(narrow.plot.left > narrow.svg.rect.left && narrow.plot.right <= narrow.svg.rect.right + 0.5);
     assert.ok(narrow.timeLabels.length >= 6, 'some time labels are dropped rather than overlapping');
     for (const label of narrow.timeLabels) {
@@ -917,7 +994,7 @@ test('chart resizes with its host width while keeping geometry and overflow inta
       }
     }
     const span = (info) =>
-      (info.markers[10].dot.left + info.markers[10].dot.right) / 2 -
+      (info.markers[6].dot.left + info.markers[6].dot.right) / 2 -
       (info.markers[0].dot.left + info.markers[0].dot.right) / 2;
     assert.ok(span(wide) > span(medium) && span(medium) > span(narrow));
     assert.ok(narrow.cardOverflowX <= 0, 'card content must not overflow horizontally');
@@ -944,12 +1021,12 @@ test('mobile light/dark layouts fit 360 px and 320 px without horizontal overflo
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     const light = await inspectCard(page);
     assert.equal(light.mountWidth, 302);
     assert.equal(light.svg.viewBox, '0 0 302 164');
-    assert.equal(light.markers.length, 11);
-    assert.equal(light.headings.length, 3);
+    assert.equal(light.markers.length, 7);
+    assert.equal(light.headings.length, 2);
     const expectedKeys = expectedWindowKeys(Date.parse(FIXED_TIME));
     light.headings.forEach((heading, index) => {
       const day = String(Number(expectedKeys[index].slice(8, 10)));
@@ -974,7 +1051,7 @@ test('mobile light/dark layouts fit 360 px and 320 px without horizontal overflo
     );
     const dark = await inspectCard(page);
     assert.equal(dark.title.color, 'rgb(238, 242, 250)');
-    assert.equal(dark.markers.length, 11);
+    assert.equal(dark.markers.length, 7);
     assert.equal((await calls(page)).length, 1);
     assertNoOverflow(await overflowState(page), 'mobile 360 dark');
     await page.locator('#wrap-a view-tide-card').screenshot({
@@ -988,7 +1065,7 @@ test('mobile light/dark layouts fit 360 px and 320 px without horizontal overflo
       return root?.querySelector('.vt-chart-svg')?.getAttribute('viewBox') === '0 0 262 164';
     });
     const narrow = await inspectCard(page);
-    assert.equal(narrow.markers.length, 11);
+    assert.equal(narrow.markers.length, 7);
     assert.ok(narrow.cardOverflowX <= 0);
     assertNoOverflow(await overflowState(page), 'mobile 320 dark');
     await page.locator('#wrap-a view-tide-card').screenshot({
@@ -1009,7 +1086,7 @@ test('optional chart height, height labels, hidden times and datum are applied',
       show_times: false,
       datum: 'LAT',
     });
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     const request = (await calls(page))[0];
     assert.deepEqual(Object.keys(request.query), ['lat', 'lng', 'start', 'end', 'datum']);
     assert.equal(request.query.datum, 'LAT');
@@ -1019,9 +1096,9 @@ test('optional chart height, height labels, hidden times and datum are applied',
     assert.equal(info.svg.heightAttr, '240');
     assert.equal(info.svg.viewBox, `0 0 ${info.mountWidth} 240`);
     assert.equal(Math.round(info.svg.rect.height), 240);
-    assert.equal(info.markers.length, 11);
+    assert.equal(info.markers.length, 7);
     assert.equal(info.timeLabels.length, 0);
-    assert.ok(info.heightLabels.length > 0 && info.heightLabels.length <= 11);
+    assert.ok(info.heightLabels.length > 0 && info.heightLabels.length <= 7);
     for (const label of info.heightLabels) {
       assert.match(label.text, /^-?\d+\.\d{2} m$/);
       assert.ok(label.rect.left >= info.plot.left - 1 && label.rect.right <= info.plot.right + 1, `${label.text} stays horizontally inside the plot`);
@@ -1055,16 +1132,18 @@ test('concurrent mounts with identical config share one in-flight request', asyn
     await waitForStateTitle(page, 'Loading tide forecast…', 'b');
     const loadingA = await inspectCard(page, 'a');
     const loadingB = await inspectCard(page, 'b');
+    assert.ok(loadingA.bodyText.includes('Fetching 2 days of high and low tides.'));
+    assert.ok(loadingB.bodyText.includes('Fetching 2 days of high and low tides.'));
     assert.equal(loadingA.refreshDisabled, true);
     assert.equal(loadingB.refreshDisabled, true);
 
     assert.equal(await page.evaluate(() => window.__vtHarness.releaseHeld()), 1);
-    await waitForChart(page, 'a', 11);
-    await waitForChart(page, 'b', 11);
+    await waitForChart(page, 'a', 7);
+    await waitForChart(page, 'b', 7);
     await page.waitForTimeout(80);
     assert.equal((await calls(page)).length, 1, 'the second card joins the first request');
-    assert.equal((await inspectCard(page, 'a')).title.text, 'Auckland 3 Day Tides');
-    assert.equal((await inspectCard(page, 'b')).markers.length, 11);
+    assert.equal((await inspectCard(page, 'a')).title.text, 'Auckland 2 Day Tides');
+    assert.equal((await inspectCard(page, 'b')).markers.length, 7);
     await hoverMarker(page, 1, 'b');
     await waitForTooltipVisible(page, 'b');
     assertTooltip(await inspectTooltip(page, 'b'), HIGH_MARKER);
@@ -1090,35 +1169,40 @@ test('multiple cards with different locations and display options stay independe
           latitude: -41.2866,
           longitude: 174.7762,
           api_key: API_KEY,
+          forecast_days: 5,
           chart_height: 230,
           show_times: false,
         },
       }
     );
-    await waitForChart(page, 'a', 11);
-    await waitForChart(page, 'b', 11);
+    await waitForChart(page, 'a', 7);
+    await waitForChart(page, 'b', 12);
     await waitForCallCount(page, 2);
 
     const requestList = await calls(page);
     const latValues = requestList.map((call) => call.query.lat).sort();
     assert.deepEqual(latValues, ['-36.8485', '-41.2866']);
+    assert.deepEqual(requestList.map((call) => call.query.end), [
+      '2026-12-29T11:00:00Z',
+      '2027-01-01T11:00:00Z',
+    ]);
     assert.ok(requestList.every((call) => call.headers.authorization === API_KEY));
     assert.ok(requestList.every((call) => !call.url.includes(API_KEY)));
 
     const a = await inspectCard(page, 'a');
     const b = await inspectCard(page, 'b');
-    assert.equal(a.title.text, 'Auckland 3 Day Tides');
-    assert.equal(b.title.text, 'Wellington 3 Day Tides');
+    assert.equal(a.title.text, 'Auckland 2 Day Tides');
+    assert.equal(b.title.text, 'Wellington 5 Day Tides');
     assert.equal(a.svg.heightAttr, '200');
     assert.equal(b.svg.heightAttr, '230');
     assert.equal(Math.round(a.svg.rect.height), 200);
     assert.equal(Math.round(b.svg.rect.height), 230);
-    assert.equal(a.timeLabels.length, 11);
+    assert.equal(a.timeLabels.length, 7);
     assert.ok(a.heightLabels.length > 0);
     assert.equal(b.timeLabels.length, 0);
     assert.equal(b.heightLabels.length, 0);
-    assert.equal(a.markers.length, 11);
-    assert.equal(b.markers.length, 11);
+    assert.equal(a.markers.length, 7);
+    assert.equal(b.markers.length, 12);
     assert.ok(b.card.top > a.card.bottom, 'cards stack vertically');
     assertNoOverflow(await overflowState(page), 'multiple cards');
 
@@ -1131,8 +1215,8 @@ test('multiple cards with different locations and display options stay independe
     });
 
     await page.evaluate(() => window.__vtHarness.unmountCard('a'));
-    await waitForChart(page, 'b', 11);
-    assert.equal((await inspectCard(page, 'b')).markers.length, 11);
+    await waitForChart(page, 'b', 12);
+    assert.equal((await inspectCard(page, 'b')).markers.length, 12);
     assert.equal((await calls(page)).length, 2);
   } finally {
     await session.close();
@@ -1185,7 +1269,7 @@ test('initial failures show safe error panels and Try again recovers', async () 
     {
       body: { data: [] },
       title: 'No tide events returned',
-      expect: /no high or low tides for this three-day period/,
+      expect: /no high or low tides for this 2-day period/,
     },
     {
       body: `<html>not json RAW_SECRET_MARKER_HTML</html>`,
@@ -1193,7 +1277,7 @@ test('initial failures show safe error panels and Try again recovers', async () 
       expect: /tide data that the card could not read/,
     },
     {
-      // Valid JSON events, but none inside the requested local three-day window.
+      // Valid JSON events, but none inside the requested local 2-day window.
       body: {
         data: [
           { time: '2026-12-27T03:49:00Z', height: -1.44, type: 'low' },
@@ -1264,12 +1348,12 @@ test('initial failures show safe error panels and Try again recovers', async () 
     await page.evaluate(() => window.__vtHarness.respondFixture());
     await page.locator('#wrap-a view-tide-card .vt-btn').click();
     callNumber += 1;
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     await waitForCallCount(page, callNumber);
     const recovered = await inspectCard(page);
     assert.equal(recovered.stateTitle, null);
     assert.equal(recovered.alert, null);
-    assert.equal(recovered.markers.length, 11);
+    assert.equal(recovered.markers.length, 7);
     assert.equal(recovered.markers[0].ariaLabel.endsWith('height -1.56 m'), true);
     assert.equal(await page.locator('#wrap-a view-tide-card .vt-state').count(), 0);
   } finally {
@@ -1290,7 +1374,7 @@ test('a failed refresh keeps the stale chart, warns without secrets, and Retry r
     );
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     await waitForCallCount(page, 1);
 
     // Server error on an explicit refresh.
@@ -1312,7 +1396,7 @@ test('a failed refresh keeps the stale chart, warns without secrets, and Retry r
     assert.equal(stale.alert.includes('RAW_STALE_MARKER'), false);
     assert.equal(stale.shadowHtml.includes(API_KEY), false);
     assert.equal(stale.shadowHtml.includes('RAW_STALE_MARKER'), false);
-    assert.equal(stale.markers.length, 11, 'the previous chart stays visible');
+    assert.equal(stale.markers.length, 7, 'the previous chart stays visible');
     assert.equal(stale.stateTitle, null, 'no full-screen error replaces the chart');
     assert.equal(stale.refreshDisabled, false);
     assert.equal(await page.locator('#wrap-a view-tide-card .vt-alert').getAttribute('role'), 'alert');
@@ -1334,14 +1418,14 @@ test('a failed refresh keeps the stale chart, warns without secrets, and Retry r
       const root = document.querySelector('#wrap-a view-tide-card')?.shadowRoot;
       return (
         !root?.querySelector('.vt-alert') &&
-        root?.querySelectorAll('.vt-marker').length === 11 &&
+        root?.querySelectorAll('.vt-marker').length === 7 &&
         root.querySelector('.vt-refresh')?.disabled === false
       );
     });
     await waitForCallCount(page, 3);
     const recovered = await inspectCard(page);
     assert.equal(recovered.alert, null);
-    assert.equal(recovered.markers.length, 11);
+    assert.equal(recovered.markers.length, 7);
 
     // Network failure while a manual refresh is in flight: the chart stays up
     // during the request, then the stale warning appears.
@@ -1350,7 +1434,7 @@ test('a failed refresh keeps the stale chart, warns without secrets, and Retry r
     await waitForCallCount(page, 4);
     await page.waitForFunction(() => window.__vtHarness.heldCount === 1);
     const pending = await inspectCard(page);
-    assert.equal(pending.markers.length, 11, 'chart remains visible while refreshing');
+    assert.equal(pending.markers.length, 7, 'chart remains visible while refreshing');
     assert.equal(pending.refreshDisabled, true, 'refresh button is disabled while in flight');
     assert.equal(pending.alert, null);
 
@@ -1362,13 +1446,13 @@ test('a failed refresh keeps the stale chart, warns without secrets, and Retry r
     assert.ok(stale.alert.includes('Check the internet connection or proxy_url.'));
     assert.equal(stale.shadowHtml.includes('RAW_NETWORK_MARKER'), false);
     assert.equal(stale.shadowHtml.includes(API_KEY), false);
-    assert.equal(stale.markers.length, 11);
+    assert.equal(stale.markers.length, 7);
     assert.equal(stale.refreshDisabled, false);
 
     await page.locator('#wrap-a view-tide-card .vt-link-btn').click();
     await page.waitForFunction(() => {
       const root = document.querySelector('#wrap-a view-tide-card')?.shadowRoot;
-      return !root?.querySelector('.vt-alert') && root?.querySelectorAll('.vt-marker').length === 11;
+      return !root?.querySelector('.vt-alert') && root?.querySelectorAll('.vt-marker').length === 7;
     });
     await waitForCallCount(page, 5);
     assert.equal((await inspectCard(page)).alert, null);
@@ -1382,7 +1466,7 @@ test('automatic refresh fires after the configured interval and redraws new data
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 11);
+    await waitForChart(page, 'a', 7);
     await waitForCallCount(page, 1);
     const before = await inspectCard(page);
     assert.ok(before.markers[0].ariaLabel.endsWith('height -1.56 m'));
@@ -1400,49 +1484,49 @@ test('automatic refresh fires after the configured interval and redraws new data
     });
     const after = await inspectCard(page);
     assert.ok(after.markers[0].ariaLabel.endsWith('height -1.23 m'));
-    assert.equal(after.markers.length, 11);
+    assert.equal(after.markers.length, 7);
     assert.equal(after.alert, null);
     assert.equal((await calls(page))[1].query.start, '2026-12-27T11:00:00Z');
-    assert.equal((await calls(page))[1].query.end, '2026-12-30T11:00:00Z');
+    assert.equal((await calls(page))[1].query.end, '2026-12-29T11:00:00Z');
   } finally {
     await session.close();
   }
 });
 
-test('local midnight rollover advances the forecast window and redraws the three days', async () => {
+test('local midnight rollover advances the two-day forecast window and redraws', async () => {
   const session = await openPage({ stageWidth: 754, time: BEFORE_MIDNIGHT });
   const { page } = session;
   try {
     await mountCard(page);
-    await waitForChart(page, 'a', 9); // local 27-29 Dec 2026 window
+    await waitForChart(page, 'a', 6); // local 27-28 Dec 2026 window
     await waitForCallCount(page, 1);
     const first = (await calls(page))[0];
     assert.equal(first.query.start, '2026-12-26T11:00:00Z');
-    assert.equal(first.query.end, '2026-12-29T11:00:00Z');
+    assert.equal(first.query.end, '2026-12-28T11:00:00Z');
     const before = await inspectCard(page);
     assert.deepEqual(
       before.headings.map((heading) => heading.text),
-      ['SUN 27 DEC', 'MON 28 DEC', 'TUE 29 DEC']
+      ['SUN 27 DEC', 'MON 28 DEC']
     );
-    assert.equal(before.markers.length, 9);
+    assert.equal(before.markers.length, 6);
 
     // Cross local midnight (11:00:00Z) plus the 1.5 s grace period.
     await page.clock.fastForward(123_000);
     await waitForCallCount(page, 2);
     await page.waitForFunction(() => {
       const root = document.querySelector('#wrap-a view-tide-card')?.shadowRoot;
-      return root?.querySelectorAll('.vt-marker').length === 11;
+      return root?.querySelectorAll('.vt-marker').length === 7;
     });
     const second = (await calls(page))[1];
     assert.equal(second.query.start, '2026-12-27T11:00:00Z');
-    assert.equal(second.query.end, '2026-12-30T11:00:00Z');
+    assert.equal(second.query.end, '2026-12-29T11:00:00Z');
     const after = await inspectCard(page);
     assert.deepEqual(
       after.headings.map((heading) => heading.text),
-      ['MON 28 DEC', 'TUE 29 DEC', 'WED 30 DEC']
+      ['MON 28 DEC', 'TUE 29 DEC']
     );
     assert.equal(after.timeLabels[0].text, '5:21am');
-    assert.equal(after.markers.length, 11);
+    assert.equal(after.markers.length, 7);
     assert.equal(after.alert, null);
   } finally {
     await session.close();
@@ -1543,7 +1627,7 @@ test('visual editor validates fields, emits only valid config and preserves unkn
 
     let edState = await readEditor(page);
     assert.equal(edState.ready, true);
-    assert.ok(edState.intro.includes('Three-day Stormglass tide forecast'));
+    assert.ok(edState.intro.includes('Stormglass tide forecast'));
     for (const label of [
       'Name',
       'Latitude',
@@ -1552,6 +1636,7 @@ test('visual editor validates fields, emits only valid config and preserves unkn
       'Proxy URL',
       'Time zone override',
       'Refresh interval (minutes)',
+      'Days to display',
       'Chart height (px)',
       'Tide datum',
     ]) {
@@ -1566,6 +1651,8 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     assert.equal(edState.fields.timezone.value, '');
     assert.equal(edState.fields.timezone.placeholder, 'Auto (Pacific/Auckland)');
     assert.equal(edState.fields.refresh_interval.value, '30');
+    assert.equal(edState.fields.forecast_days.value, '2');
+    assert.deepEqual(edState.fields.forecast_days.options, ['1', '2', '3', '4', '5', '6', '7']);
     assert.equal(edState.fields.chart_height.value, '164');
     assert.equal(edState.fields.datum.value, 'MSL');
     assert.deepEqual(edState.fields.datum.options, ['MSL', 'LAT', 'MLLW', 'MLW', 'MHW', 'MHHW', 'HAT']);
@@ -1619,6 +1706,7 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     assert.equal(last.longitude, 174.7635);
     assert.equal(last.api_key, API_KEY);
     assert.equal(last.refresh_interval, 30);
+    assert.equal(last.forecast_days, 2);
     assert.equal(last.chart_height, 164);
     assert.equal(last.show_heights, false);
     assert.equal(last.show_times, true);
@@ -1676,6 +1764,23 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     expectedEvents += 1;
     last = (await editorEvents(page)).at(-1);
     assert.equal(last.refresh_interval, 45);
+
+    // Forecast day selection emits a whole number from 1 to 7.
+    await ed('[name="forecast_days"]').selectOption('1');
+    await waitForEditorEventCount(page, expectedEvents + 1);
+    expectedEvents += 1;
+    last = (await editorEvents(page)).at(-1);
+    assert.equal(last.forecast_days, 1);
+    await ed('[name="forecast_days"]').selectOption('7');
+    await waitForEditorEventCount(page, expectedEvents + 1);
+    expectedEvents += 1;
+    last = (await editorEvents(page)).at(-1);
+    assert.equal(last.forecast_days, 7);
+    await ed('[name="forecast_days"]').selectOption('2');
+    await waitForEditorEventCount(page, expectedEvents + 1);
+    expectedEvents += 1;
+    last = (await editorEvents(page)).at(-1);
+    assert.equal(last.forecast_days, 2);
 
     // Time zone override validation, override hint and clearing back to auto.
     await ed('[name="timezone"]').fill('Not/AZone');
@@ -1832,6 +1937,7 @@ test('empty editor configuration shows required-field errors until all required 
       longitude: 174.7635,
       api_key: 'editor-key-123',
       refresh_interval: 30,
+      forecast_days: 2,
       chart_height: 164,
       datum: 'MSL',
       show_heights: false,

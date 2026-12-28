@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "View Tide - a three-day Stormglass tide forecast card and badge for Home Assistant.",
+  "description": "View Tide - a configurable multi-day Stormglass tide forecast card and badge for Home Assistant.",
   "license": "MIT",
   "keywords": [
     "home-assistant",

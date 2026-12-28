@@ -22,6 +22,8 @@ import {
   fetchTideForecast,
 } from './stormglass-api';
 import { CARD_STYLES } from './styles';
+import { renderTextTideHtml } from './tide-text';
+import { renderTideTimetableHtml } from './tide-timetable';
 import {
   buildTideChartModel,
   filterEventsForWindow,
@@ -41,12 +43,16 @@ import {
   getNextLocalMidnight,
   hashString,
   isRecord,
+  limitForecastWindow,
   resolveHour12,
 } from './tide-utils';
 import {
   DEFAULT_CHART_HEIGHT,
   DEFAULT_FORECAST_DAYS,
   DEFAULT_REFRESH_INTERVAL_MS,
+  DEFAULT_SHOW_TIMETABLE,
+  DEFAULT_VIEW,
+  MAX_FORECAST_DAYS,
   type ForecastWindow,
   type HassLike,
   type ResolvedConfig,
@@ -188,6 +194,37 @@ function configFingerprint(raw: Record<string, unknown>): string {
   return JSON.stringify(keys.map((key) => [key, raw[key]]));
 }
 
+/**
+ * The upstream request span. The chart/text view uses forecast_days, while an
+ * enabled timetable asks for the maximum supported span so it can list all
+ * available days from the same single per-location request.
+ */
+function getRequestWindow(
+  now: number,
+  config: ResolvedConfig
+): ForecastWindow {
+  const days = config.showTimetable
+    ? Math.max(config.forecastDays, MAX_FORECAST_DAYS)
+    : config.forecastDays;
+  return getForecastWindow(now, config.timezone, days);
+}
+
+/**
+ * True when an existing forecast already covers the currently requested
+ * display window. This lets disabling the timetable reuse the wider forecast
+ * already in memory instead of issuing a narrower request.
+ */
+function forecastCoversWindow(
+  forecast: TideForecast | null,
+  window: ForecastWindow
+): boolean {
+  return (
+    forecast !== null &&
+    forecast.window.start === window.start &&
+    forecast.window.end >= window.end
+  );
+}
+
 /* ------------------------------------------------------------------------- */
 /* Card element                                                              */
 /* ------------------------------------------------------------------------- */
@@ -242,9 +279,11 @@ export class ViewTideCard extends HTMLElement {
       api_key: '',
       refresh_interval: DEFAULT_REFRESH_INTERVAL_MS / 60000,
       forecast_days: DEFAULT_FORECAST_DAYS,
+      view: DEFAULT_VIEW,
       chart_height: DEFAULT_CHART_HEIGHT,
       show_heights: false,
       show_times: true,
+      show_timetable: DEFAULT_SHOW_TIMETABLE,
     };
   }
 
@@ -360,7 +399,11 @@ export class ViewTideCard extends HTMLElement {
 
   getCardSize(): number {
     const height = this._config?.chartHeight ?? DEFAULT_CHART_HEIGHT;
-    return Math.max(3, Math.ceil((height + 86) / 50));
+    const base = Math.max(3, Math.ceil((height + 86) / 50));
+    if (!this._config?.showTimetable) {
+      return base;
+    }
+    return base + MAX_FORECAST_DAYS + 1;
   }
 
   /* ---------------------------- hass context ---------------------------- */
@@ -495,10 +538,12 @@ export class ViewTideCard extends HTMLElement {
       return;
     }
     const now = Date.now();
-    const window = getForecastWindow(now, config.timezone, config.forecastDays);
+    const window = getRequestWindow(now, config);
     const signature = requestSignature(config, window);
     const hasCurrentForecast =
-      this._forecast !== null && this._forecastSignature === signature;
+      this._forecast !== null &&
+      (this._forecastSignature === signature ||
+        forecastCoversWindow(this._forecast, window));
     const hasCurrentError =
       this._error !== null && this._errorSignature === signature;
     const forecastFresh =
@@ -539,7 +584,7 @@ export class ViewTideCard extends HTMLElement {
     }
 
     const now = Date.now();
-    const window = getForecastWindow(now, config.timezone, config.forecastDays);
+    const window = getRequestWindow(now, config);
     const signature = requestSignature(config, window);
     const token = ++this._requestToken;
 
@@ -566,9 +611,10 @@ export class ViewTideCard extends HTMLElement {
         return;
       }
 
-      // Valid JSON with no events inside the requested days is not useful as
-      // a forecast; treat it like an empty Stormglass response.
-      if (filterEventsForWindow(forecast.events, window).length === 0) {
+      // Valid JSON with no events inside the configured display days is not
+      // useful as a forecast; treat it like an empty Stormglass response.
+      const displayWindow = limitForecastWindow(window, config.forecastDays);
+      if (filterEventsForWindow(forecast.events, displayWindow).length === 0) {
         throw new TideApiError(
           'empty',
           'Stormglass returned no tide extremes inside the forecast window.'
@@ -587,14 +633,14 @@ export class ViewTideCard extends HTMLElement {
       this._pinnedIndex = null;
       this._activeTooltipIndex = null;
 
-      const currentWindow = getForecastWindow(
-        completedAt,
-        config.timezone,
-        config.forecastDays
-      );
-      if (currentWindow.start !== window.start) {
-        // The local date rolled over while the request was in flight. Show
-        // the fresh result and immediately fetch the new forecast window.
+      const currentWindow = getRequestWindow(completedAt, config);
+      if (
+        currentWindow.start !== window.start ||
+        !forecastCoversWindow(forecast, currentWindow)
+      ) {
+        // The local date rolled over, or the timetable option was enabled
+        // while this narrower request was in flight. Show the fresh result
+        // and immediately fetch the window now needed.
         this._render();
         this._scheduleAt(500);
       } else {
@@ -652,15 +698,31 @@ export class ViewTideCard extends HTMLElement {
 
     let body = '';
     if (forecast) {
+      const now = Date.now();
+      const displayWindow = limitForecastWindow(
+        forecast.window,
+        config.forecastDays
+      );
+      const displayForecast =
+        displayWindow === forecast.window
+          ? forecast
+          : { ...forecast, window: displayWindow };
       if (error) {
         body += this._alertHtml(forecast, error, ctx, busy);
       }
-      body +=
-        `<div class="vt-chart-wrap">` +
-        `<div class="vt-chart-mount"></div>` +
-        `<div class="vt-tooltip" role="tooltip" hidden></div>` +
-        `</div>`;
-      body += this._screenReaderListHtml(forecast, ctx);
+      if (config.view === 'text') {
+        body += renderTextTideHtml(displayForecast, now, ctx, config.name);
+      } else {
+        body +=
+          `<div class="vt-chart-wrap">` +
+          `<div class="vt-chart-mount"></div>` +
+          `<div class="vt-tooltip" role="tooltip" hidden></div>` +
+          `</div>`;
+        body += this._screenReaderListHtml(displayForecast, ctx);
+      }
+      if (config.showTimetable) {
+        body += renderTideTimetableHtml(forecast, now, ctx, config.name);
+      }
     } else if (error) {
       body += this._errorPanelHtml(error, ctx, busy, config.chartHeight);
     } else {
@@ -679,7 +741,7 @@ export class ViewTideCard extends HTMLElement {
     this._pinnedIndex = null;
     this._activeTooltipIndex = null;
 
-    if (forecast) {
+    if (forecast && config.view === 'graphical') {
       const ok = this._renderChartOnly();
       if (!ok && fallbackOnChartError) {
         this._forecast = null;
@@ -714,14 +776,22 @@ export class ViewTideCard extends HTMLElement {
     const config = this._config;
     const forecast = this._forecast;
     const mount = this._root.querySelector('.vt-chart-mount') as HTMLElement | null;
-    if (!config || !forecast || !mount) {
+    if (!config || !forecast || !mount || config.view !== 'graphical') {
       return false;
     }
     const ctx = this._formatContext();
     const width = this._measureChartWidth();
+    const displayWindow = limitForecastWindow(
+      forecast.window,
+      config.forecastDays
+    );
+    const displayForecast =
+      displayWindow === forecast.window
+        ? forecast
+        : { ...forecast, window: displayWindow };
     let model: TideChartModel;
     try {
-      model = buildTideChartModel(forecast, {
+      model = buildTideChartModel(displayForecast, {
         width,
         height: config.chartHeight,
         showHeights: config.showHeights,

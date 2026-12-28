@@ -278,6 +278,31 @@ export function getForecastWindow(
   };
 }
 
+/**
+ * Keep only the first `dayCount` local days of a forecast window, returning
+ * the same object when no trimming is needed. Used when the API is asked for
+ * a wider window (for example to populate the timetable) while the chart and
+ * text summary still show the configured forecast_days.
+ */
+export function limitForecastWindow(
+  window: ForecastWindow,
+  dayCount: number
+): ForecastWindow {
+  if (window.days.length === 0) {
+    return window;
+  }
+  const requested = Math.trunc(dayCount);
+  if (!Number.isFinite(requested) || requested >= window.days.length) {
+    return window;
+  }
+  const days = window.days.slice(0, Math.max(1, requested));
+  return {
+    start: days[0].start,
+    end: days[days.length - 1].end,
+    days,
+  };
+}
+
 /** UTC instant of the next local midnight strictly after `timestamp`. */
 export function getNextLocalMidnight(timestamp: number, timezone: string): number {
   const p = getZonedParts(timestamp, timezone);

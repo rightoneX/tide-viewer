@@ -18,6 +18,8 @@ import {
   DEFAULT_CHART_HEIGHT,
   DEFAULT_FORECAST_DAYS,
   DEFAULT_REFRESH_INTERVAL_MS,
+  DEFAULT_SHOW_TIMETABLE,
+  DEFAULT_VIEW,
   MAX_CHART_HEIGHT,
   MAX_FORECAST_DAYS,
   MAX_REFRESH_INTERVAL_MS,
@@ -25,6 +27,7 @@ import {
   MIN_FORECAST_DAYS,
   MIN_REFRESH_INTERVAL_MS,
   TIDE_DATUMS,
+  TIDE_VIEWS,
   type ConfigIssue,
   type HassLike,
 } from './types';
@@ -40,10 +43,12 @@ interface EditorValues {
   timezone: string;
   refreshInterval: string;
   forecastDays: string;
+  view: string;
   chartHeight: string;
   datum: string;
   showHeights: boolean;
   showTimes: boolean;
+  showTimetable: boolean;
 }
 
 function stringValue(value: unknown): string {
@@ -83,6 +88,10 @@ function readEditorValues(config: Record<string, unknown>): EditorValues {
       forecastDays === undefined || forecastDays === null || forecastDays === ''
         ? String(DEFAULT_FORECAST_DAYS)
         : stringValue(forecastDays),
+    view:
+      config.view === undefined || config.view === null || config.view === ''
+        ? DEFAULT_VIEW
+        : stringValue(config.view),
     chartHeight:
       chartHeight === undefined || chartHeight === null || chartHeight === ''
         ? String(DEFAULT_CHART_HEIGHT)
@@ -90,6 +99,10 @@ function readEditorValues(config: Record<string, unknown>): EditorValues {
     datum: datumRaw || 'MSL',
     showHeights: booleanValue(config.show_heights, false),
     showTimes: booleanValue(config.show_times, true),
+    showTimetable: booleanValue(
+      config.show_timetable,
+      DEFAULT_SHOW_TIMETABLE
+    ),
   };
 }
 
@@ -106,6 +119,7 @@ function formState(config: Record<string, unknown>): string {
     timezone: values.timezone.trim(),
     refreshInterval: values.refreshInterval.trim(),
     forecastDays: values.forecastDays.trim(),
+    view: values.view.trim().toLowerCase(),
     chartHeight: values.chartHeight.trim(),
     datum: values.datum.trim().toUpperCase(),
   });
@@ -463,6 +477,20 @@ export class ViewTideEditor extends HTMLElement {
       (forecastDaysIsKnown
         ? ''
         : `<option value="${escapeHtml(values.forecastDays)}" selected>${escapeHtml(values.forecastDays || 'Not set')} (invalid)</option>`);
+    const viewRaw = values.view.trim().toLowerCase();
+    const viewIsKnown = (TIDE_VIEWS as readonly string[]).includes(viewRaw);
+    const viewLabels: Record<string, string> = {
+      graphical: 'Graphical',
+      text: 'Text',
+    };
+    const viewOptions =
+      TIDE_VIEWS.map(
+        (view) =>
+          `<option value="${view}"${viewRaw === view ? ' selected' : ''}>${viewLabels[view] ?? view}</option>`
+      ).join('') +
+      (viewIsKnown
+        ? ''
+        : `<option value="${escapeHtml(values.view)}" selected>${escapeHtml(values.view || 'Not set')} (invalid)</option>`);
     const validDatums = TIDE_DATUMS as readonly string[];
     const datumIsKnown = validDatums.includes(values.datum);
     const datumOptions =
@@ -543,6 +571,15 @@ export class ViewTideEditor extends HTMLElement {
           </label>
 
           <label class="vt-field vt-field--wide">
+            <span class="vt-label">View</span>
+            <select class="vt-input" name="view" aria-describedby="vt-view-help vt-err-view">
+              ${viewOptions}
+            </select>
+            <span class="vt-help" id="vt-view-help">Choose a graphical tide chart or a text summary of the next high and low tides with their date and time. Chart height, labels and tooltips apply only to the graphical view.</span>
+            <span class="vt-error" id="vt-err-view" data-error-for="view" role="alert"></span>
+          </label>
+
+          <label class="vt-field vt-field--wide">
             <span class="vt-label">Tide datum</span>
             <select class="vt-input" name="datum" aria-describedby="vt-err-datum">
               ${datumOptions}
@@ -567,9 +604,17 @@ export class ViewTideEditor extends HTMLElement {
                 </span>
                 <input class="vt-switch" type="checkbox" name="show_heights"${values.showHeights ? ' checked' : ''} aria-label="Show heights" />
               </label>
+              <label class="vt-switch-row">
+                <span class="vt-switch-copy">
+                  <span class="vt-switch-title">Show tides timetable</span>
+                  <span class="vt-switch-desc">Daily table of high and low tides below the forecast, highlighting today and the current time.</span>
+                </span>
+                <input class="vt-switch" type="checkbox" name="show_timetable"${values.showTimetable ? ' checked' : ''} aria-label="Show tides timetable" />
+              </label>
             </div>
             <span class="vt-error" data-error-for="show_times" role="alert"></span>
             <span class="vt-error" data-error-for="show_heights" role="alert"></span>
+            <span class="vt-error" data-error-for="show_timetable" role="alert"></span>
           </div>
 
           <span class="vt-error vt-field--wide vt-general-error" data-error-for="general" role="alert"></span>
@@ -641,10 +686,12 @@ export class ViewTideEditor extends HTMLElement {
 
     draft.refresh_interval = parseNumericInput(text('refresh_interval'));
     draft.forecast_days = parseNumericInput(text('forecast_days'));
+    draft.view = text('view').trim().toLowerCase() || DEFAULT_VIEW;
     draft.chart_height = parseNumericInput(text('chart_height'));
     draft.datum = text('datum') || 'MSL';
     draft.show_heights = checked('show_heights');
     draft.show_times = checked('show_times');
+    draft.show_timetable = checked('show_timetable');
     return draft;
   }
 
@@ -701,10 +748,12 @@ export class ViewTideEditor extends HTMLElement {
       'timezone',
       'refresh_interval',
       'forecast_days',
+      'view',
       'chart_height',
       'datum',
       'show_times',
       'show_heights',
+      'show_timetable',
     ];
     for (const name of inputNames) {
       const field = this._value(name);

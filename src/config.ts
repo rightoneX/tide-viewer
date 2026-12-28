@@ -13,6 +13,8 @@ import {
   DEFAULT_CHART_HEIGHT,
   DEFAULT_FORECAST_DAYS,
   DEFAULT_REFRESH_INTERVAL_MS,
+  DEFAULT_SHOW_TIMETABLE,
+  DEFAULT_VIEW,
   MAX_CHART_HEIGHT,
   MAX_FORECAST_DAYS,
   MAX_REFRESH_INTERVAL_MS,
@@ -20,11 +22,13 @@ import {
   MIN_FORECAST_DAYS,
   MIN_REFRESH_INTERVAL_MS,
   TIDE_DATUMS,
+  TIDE_VIEWS,
   type ConfigIssue,
   type ConfigIssueField,
   type HassLike,
   type ResolvedConfig,
   type TideDatum,
+  type TideView,
 } from './types';
 import {
   detectTimezone,
@@ -175,9 +179,32 @@ function readForecastDays(
   return value;
 }
 
+function readView(
+  config: Record<string, unknown>,
+  issues: ConfigIssue[]
+): TideView {
+  const raw = config.view;
+  if (isBlank(raw)) {
+    return DEFAULT_VIEW;
+  }
+  if (typeof raw === 'string') {
+    const candidate = raw.trim().toLowerCase();
+    if ((TIDE_VIEWS as readonly string[]).includes(candidate)) {
+      return candidate as TideView;
+    }
+  }
+  issues.push({
+    field: 'view',
+    message: `view must be one of ${TIDE_VIEWS.join(', ')}.`,
+  });
+  return DEFAULT_VIEW;
+}
+
+type BooleanConfigKey = 'show_heights' | 'show_times' | 'show_timetable';
+
 function readBoolean(
   config: Record<string, unknown>,
-  key: 'show_heights' | 'show_times',
+  key: BooleanConfigKey,
   fallback: boolean,
   issues: ConfigIssue[]
 ): boolean {
@@ -347,6 +374,9 @@ export function resolveConfig(
   // Number of local calendar days to fetch and display ---------------------
   const forecastDays = readForecastDays(config, issues);
 
+  // Display view (graphical chart or text summary) ---------------------------
+  const view = readView(config, issues);
+
   // Chart height (pixels) --------------------------------------------------
   const chartHeight = readOptionalNumber(
     config,
@@ -362,6 +392,12 @@ export function resolveConfig(
   // Toggles ----------------------------------------------------------------
   const showHeights = readBoolean(config, 'show_heights', false, issues);
   const showTimes = readBoolean(config, 'show_times', true, issues);
+  const showTimetable = readBoolean(
+    config,
+    'show_timetable',
+    DEFAULT_SHOW_TIMETABLE,
+    issues
+  );
 
   // Datum ------------------------------------------------------------------
   let datum: TideDatum = 'MSL';
@@ -407,9 +443,11 @@ export function resolveConfig(
     refreshIntervalMs: Math.round(refresh.value * 60_000),
     refreshIntervalConfigured: refresh.configured,
     forecastDays,
+    view,
     chartHeight: Math.round(chartHeight.value),
     showHeights,
     showTimes,
+    showTimetable,
     datum,
     issues,
     fetchKey,

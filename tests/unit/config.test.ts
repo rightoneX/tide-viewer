@@ -10,6 +10,8 @@ import {
 import {
   DEFAULT_CHART_HEIGHT,
   DEFAULT_FORECAST_DAYS,
+  DEFAULT_SHOW_TIMETABLE,
+  DEFAULT_VIEW,
   DEFAULT_REFRESH_INTERVAL_MS,
   MAX_CHART_HEIGHT,
   MAX_FORECAST_DAYS,
@@ -44,9 +46,13 @@ test('minimal direct configuration resolves defaults', () => {
   assert.equal(config.refreshIntervalConfigured, false);
   assert.equal(config.forecastDays, DEFAULT_FORECAST_DAYS);
   assert.equal(config.forecastDays, 2);
+  assert.equal(config.view, DEFAULT_VIEW);
+  assert.equal(config.view, 'graphical');
   assert.equal(config.chartHeight, DEFAULT_CHART_HEIGHT);
   assert.equal(config.showHeights, false);
   assert.equal(config.showTimes, true);
+  assert.equal(config.showTimetable, DEFAULT_SHOW_TIMETABLE);
+  assert.equal(config.showTimetable, false);
   assert.equal(config.datum, 'MSL');
   assert.equal(config.type, 'custom:view-tide-card');
 });
@@ -226,13 +232,38 @@ test('boolean toggles accept booleans and true/false strings only', () => {
   assert.equal(makeConfig({ show_times: 'FALSE' }).showTimes, false);
   assert.equal(makeConfig({ show_times: 'false' }).showTimes, false);
   assert.equal(makeConfig({ show_times: undefined, show_heights: undefined }).showTimes, true);
+  assert.equal(makeConfig({ show_timetable: true }).showTimetable, true);
+  assert.equal(makeConfig({ show_timetable: 'true' }).showTimetable, true);
+  assert.equal(makeConfig({ show_timetable: false }).showTimetable, false);
+  assert.equal(makeConfig({ show_timetable: 'FALSE' }).showTimetable, false);
+  assert.equal(makeConfig({ show_timetable: undefined }).showTimetable, false);
+  assert.equal(makeConfig({ show_timetable: '' }).showTimetable, false);
 
-  for (const key of ['show_heights', 'show_times'] as const) {
+  for (const key of ['show_heights', 'show_times', 'show_timetable'] as const) {
     const config = makeConfig({ [key]: 'yes' });
     assert.equal(config.issues.length, 1);
     assert.equal(config.issues[0].field, key);
     assert.match(config.issues[0].message, /must be true or false/);
   }
+});
+
+test('view accepts graphical or text case-insensitively and is render-only', () => {
+  assert.equal(makeConfig({ view: 'text' }).view, 'text');
+  assert.equal(makeConfig({ view: ' TEXT ' }).view, 'text');
+  assert.equal(makeConfig({ view: 'graphical' }).view, 'graphical');
+  assert.equal(makeConfig({ view: '' }).view, 'graphical');
+  assert.equal(makeConfig({ view: null }).view, 'graphical');
+
+  for (const bad of ['chart', 'summary', true, 123, ['text']]) {
+    const config = makeConfig({ view: bad });
+    const issues = fieldIssues(config.issues, 'view');
+    assert.equal(issues.length, 1, `view=${String(bad)} should be invalid`);
+    assert.equal(issues[0].message, 'view must be one of graphical, text.');
+    assert.equal(config.view, 'graphical');
+  }
+
+  // Changing only the view must not trigger a new upstream request.
+  assert.equal(makeConfig({ view: 'text' }).fetchKey, makeConfig().fetchKey);
 });
 
 test('datum accepts supported Stormglass values case-insensitively', () => {
@@ -366,6 +397,7 @@ test('fetchKey changes only when request-relevant settings change', () => {
     refresh_interval: 5,
     show_heights: true,
     show_times: false,
+    show_timetable: true,
   });
   assert.equal(displayOnly.fetchKey, base.fetchKey);
   assert.notEqual(displayOnly.fetchKey, makeConfig({ forecast_days: 3 }).fetchKey);

@@ -1,12 +1,14 @@
 # View Tide
 
-A native Home Assistant custom Lovelace card that draws a configurable multi-day Stormglass tide forecast (two days by default). It renders a responsive SVG chart with high and low tide markers, real elapsed-time spacing, hover/tap/keyboard tooltips, a visual configuration editor and light/dark Home Assistant theming.
+A native Home Assistant custom Lovelace card that shows a configurable multi-day Stormglass tide forecast (two days by default). It can render a responsive SVG chart with high and low tide markers, real elapsed-time spacing and hover/tap/keyboard tooltips, or a compact text summary of the next high and low tides. It includes a visual configuration editor and light/dark Home Assistant theming.
 
-The chart is a dependency-light TypeScript custom element built into a single IIFE bundle (`dist/view-tide-card.js`) with no runtime CDN or framework requirement.
+The card is a dependency-light TypeScript custom element built into a single IIFE bundle (`dist/view-tide-card.js`) with no runtime CDN or framework requirement.
 
 ## Features
 
 - **Configurable local calendar days** — choose 1 to 7 days starting today (default 2), with each local midnight converted to UTC correctly across DST changes.
+- **Graphical or text view** — choose the responsive SVG chart (default) or a text summary of the next upcoming high and low tides with local date, time and height. Both views share timezone/locale formatting, refresh cadence, stale-data warnings and error handling.
+- **Optional tides timetable** — enable `show_timetable` to add a daily Date / High / Low table listing every tide record returned by the endpoint, independent of the chart's `forecast_days` setting. Today's row and the nearest tide event to the current time are highlighted.
 - **Real time axis** — events are positioned by timestamp, not evenly spaced; the chart resizes with the card and degrades labels gracefully on narrow screens.
 - **Smooth tide curve** — cubic Bézier path with zero-slope tangents at every high and low, subtle area fill, thin gridlines and uppercase day headings.
 - **Distinct markers and tooltips** — solid dot for high tide, ringed dot for low tide, guide line to the plot floor. Hover, tap or keyboard focus shows the tide type, time and height.
@@ -55,9 +57,11 @@ longitude: 174.7635
 api_key: !secret stormglass_api_key
 refresh_interval: 30
 forecast_days: 2
+view: graphical
 chart_height: 164
 show_heights: false
 show_times: true
+show_timetable: false
 datum: MSL
 ```
 
@@ -75,25 +79,35 @@ datum: MSL
 | `proxy_url` | no | — | Backend proxy base URL. Must be HTTPS, except loopback `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Credentials and fragments are rejected/removed. |
 | `timezone` (alias `time_zone`) | no | auto | IANA time zone such as `Pacific/Auckland`. Auto-detection uses the coordinates offline (`tz-lookup`), then Home Assistant's configured `time_zone`, then the browser zone. |
 | `refresh_interval` (alias `refresh_interval_minutes`) | no | `30` | Auto-refresh interval in minutes, from `1` to `1440`. |
-| `forecast_days` (alias `days`) | no | `2` | Number of local calendar days to fetch and display starting today, as a whole number from `1` to `7`. |
-| `chart_height` | no | `164` | Total SVG chart height in CSS pixels, from `136` to `420`. |
-| `show_heights` | no | `false` | Show the tide height in metres beside each marker. |
-| `show_times` | no | `true` | Show local-time labels below the plot. Labels are collision-planned across staggered rows and never rotated; extreme widths drop only labels that cannot fit. |
+| `forecast_days` (alias `days`) | no | `2` | Number of local calendar days for the chart/text view starting today, as a whole number from `1` to `7`. When `show_timetable` is enabled, the timetable may show additional endpoint records beyond these days. |
+| `view` | no | `graphical` | Display mode: `graphical` renders the SVG tide chart; `text` shows the next upcoming high and low tide with local date, time and height. Switching views reuses the cached forecast and does not refetch. |
+| `chart_height` | no | `164` | Total SVG chart height in CSS pixels, from `136` to `420`. Used by the graphical view. |
+| `show_heights` | no | `false` | Show the tide height in metres beside each marker. Used by the graphical view. |
+| `show_times` | no | `true` | Show local-time labels below the plot. Labels are collision-planned across staggered rows and never rotated; extreme widths drop only labels that cannot fit. Used by the graphical view. |
+| `show_timetable` | no | `false` | Show or hide the daily **Tides timetable** below the forecast in both views. It lists Date, High and Low for every tide record returned by the endpoint, not just the days displayed by the chart, highlighting today's row and the nearest tide time. While enabled, the single forecast request uses the maximum 7-day span so the table can include all available days; the chart and text summary still honour `forecast_days`. |
 | `datum` | no | `MSL` | Tidal datum: `MSL`, `LAT`, `MLLW`, `MLW`, `MHW`, `MHHW` or `HAT`. The request includes `datum` only when it is not `MSL`. |
 
 Invalid settings throw a readable configuration error from `setConfig`, and the visual editor shows inline messages while suppressing invalid `config-changed` events. Unknown keys (including future options) are left untouched.
 
 ## Forecast window and time handling
 
-The requested window starts at local midnight of the current calendar day and ends exclusively at local midnight after the configured `forecast_days` (default `2`). Each local midnight is resolved through `Intl.DateTimeFormat` in the selected IANA zone, so the UTC `start`/`end` timestamps stay correct on DST transition days. Changing `forecast_days` updates the request window, chart headings/markers, title, loading/error copy and chart description.
+The display window starts at local midnight of the current calendar day and ends exclusively at local midnight after the configured `forecast_days` (default `2`). When `show_timetable` is enabled, the single upstream request is widened to the maximum supported 7-day range so the timetable can list all available endpoint records, while the chart and text view still render only the configured `forecast_days`. Each local midnight is resolved through `Intl.DateTimeFormat` in the selected IANA zone, so the UTC `start`/`end` timestamps stay correct on DST transition days. Changing `forecast_days` updates the request window (unless covered by the wider timetable request), chart headings/markers, title, loading/error copy and chart description.
 
 Stormglass events outside that window are filtered out. A response with valid JSON but no events inside the window is treated as empty rather than drawn as a blank chart. The curve may use synthetic edge anchors to extend smoothly to the plot edges; anchors are not markers and have no tooltips.
+
+The `view` option changes only presentation. Both views use the same forecast request and window. The `text` view shows the first high tide and first low tide at or after the current time inside the forecast window, so earlier tides from today are not reported as “next”. Each row shows the formatted local date, time and height, or an explanatory empty-state message if that tide type has no upcoming event in the window. Times and dates follow the same resolved time zone, locale and 12/24-hour preference as the chart.
+
+When `show_timetable` is enabled, the card adds a **Tides timetable** below either view. While the chart and text summary are limited to the configured `forecast_days`, the timetable lists every tide record returned by the endpoint response, grouped into local calendar days with one row per day and columns for Date, High and Low. Events returned before or after the chart window are included, and any day between the first and last returned event is shown even if that day has no tide of one type. Each tide cell lists every event time and height for that day (or an em dash when that type has no event).
+
+Because Stormglass only returns events inside the requested `start`/`end` range, enabling `show_timetable` widens that single forecast request to the maximum supported 7-day window while the chart/text view trims back to `forecast_days`. The timetable is built from the same response — never a second request — and the chart, text summary and timetable all share the same cached forecast. Today's row is highlighted and labelled **Today** with the current local time, and the single tide event nearest the current time is highlighted with `aria-current="time"`. Disabling the timetable removes the table immediately and reuses the already-fetched forecast.
 
 A timer fires at local midnight (with a 1.5 second grace period) to roll the window forward. If the local date changes while a request is in flight, the result is shown and the new window is requested immediately.
 
 Times and dates in the chart, tooltips, warnings and editor use the card's resolved time zone and Home Assistant's locale/12-hour preference when available, falling back to US English formatting.
 
 ## Chart interaction
+
+These interactions apply to the default `graphical` view; the `text` view is a static, accessible summary.
 
 - **Hover** a marker to preview its tooltip; moving away hides it unless pinned.
 - **Click or tap** a marker to pin its tooltip. Click/tap the same marker again, or click/tap elsewhere on the card, to dismiss it.
@@ -169,13 +183,13 @@ Failures are classified into safe, static messages. The UI never renders raw res
 | `5xx` | “Stormglass is temporarily unavailable”. | Same exponential backoff as network failures. |
 | Other `4xx`, malformed JSON/data, empty data or no in-window events | Safe error explaining the request/data issue. | Normal refresh interval. |
 
-The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the chart and tooltips remain usable. Manual refresh/retry bypasses the short reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
+The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the graphical chart/tooltips or text summary remain usable. The same loading, error, stale-warning and retry states apply to both views. Manual refresh/retry bypasses the short reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
 
-A request signature is derived from coordinates, time zone, forecast days, datum, credentials/proxy (the key is hashed, never stored in the signature) and window. Successful forecasts are reused for at most `min(refresh_interval, 60 s)` across cards/views, capped at 24 entries with a 10 minute maximum age. Render-only `hass` updates and theme changes do not refetch. Timers, animation frames, the `ResizeObserver`/window listener and shadow/document listeners are removed on disconnect.
+A request signature is derived from coordinates, time zone, forecast days, datum, credentials/proxy (the key is hashed, never stored in the signature) and window. Successful forecasts are reused for at most `min(refresh_interval, 60 s)` across cards/views, capped at 24 entries with a 10 minute maximum age. Render-only `hass` updates, theme changes, switching between graphical and text views and disabling `show_timetable` do not refetch. Enabling `show_timetable` from a narrower cached forecast makes one wider request so the timetable can include all available days. Timers, animation frames, the `ResizeObserver`/window listener and shadow/document listeners are removed on disconnect.
 
 ## Visual editor
 
-The card registers `<view-tide-card>` with `window.customCards`, `getStubConfig()` and `getConfigElement()`. The editor element `<view-tide-editor>` provides fields for every option (including a 1–7 day selector defaulting to 2 days), inline validation matching the card rules, an API-key show/hide button, timezone auto-detection hint and proxy-mode guidance. It emits `config-changed` only with valid configuration and preserves unknown keys. Re-rendering is skipped for echoes of its own emitted config so typing does not lose focus.
+The card registers `<view-tide-card>` with `window.customCards`, `getStubConfig()` and `getConfigElement()`. The editor element `<view-tide-editor>` provides fields for every option (including a 1–7 day selector defaulting to 2 days, a graphical/text view selector and a show/hide switch for the tides timetable), inline validation matching the card rules, an API-key show/hide button, timezone auto-detection hint and proxy-mode guidance. It emits `config-changed` only with valid configuration and preserves unknown keys. Re-rendering is skipped for echoes of its own emitted config so typing does not lose focus.
 
 ## Development
 
@@ -183,9 +197,9 @@ The card registers `<view-tide-card>` with `window.customCards`, `getStubConfig(
 npm install
 npm run build        # dist/view-tide-card.js
 npm run typecheck    # tsc --noEmit
-npm test             # 59 unit tests (node:test + tsx)
+npm test             # 67 unit tests (node:test + tsx)
 npm run test:proxy   # 5 proxy tests
-npm run test:e2e     # 18 browser tests, writes tests/screenshots/
+npm run test:e2e     # 22 browser tests, writes tests/screenshots/
 npm run test:all     # typecheck + build + all test suites
 ```
 
@@ -210,6 +224,8 @@ src/view-tide-card.ts     card lifecycle, cache/dedupe, timers, rendering, keybo
 src/view-tide-editor.ts   <view-tide-editor> visual configuration form
 src/stormglass-api.ts     direct/proxy request, parsing and static error classification
 src/tide-chart.ts         chart model, Bézier geometry, label planning and SVG rendering
+src/tide-text.ts          next high/low text-view model and markup
+src/tide-timetable.ts     daily Date/High/Low timetable model and markup
 src/tide-utils.ts         timezone detection, DST window math, formatting, escaping/redaction/hash
 src/styles.ts             shadow-DOM light/dark tokens and layout
 src/config.ts             validation, defaults, proxy URL checks and request signatures

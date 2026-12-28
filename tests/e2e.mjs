@@ -201,6 +201,19 @@ async function waitForChart(page, id = 'a', expectedMarkers) {
   );
 }
 
+async function waitForTextView(page, id = 'a') {
+  await page.waitForFunction(
+    (cardId) => {
+      const root = document.querySelector(`#wrap-${cardId} view-tide-card`)?.shadowRoot;
+      return (
+        Boolean(root?.querySelector('.vt-text-view')) &&
+        root?.querySelectorAll('.vt-text-row').length === 2
+      );
+    },
+    id
+  );
+}
+
 async function waitForCallCount(page, count) {
   await page.waitForFunction(
     (expected) => window.__vtHarness.calls.length === expected,
@@ -314,6 +327,71 @@ async function inspectCard(page, id = 'a') {
       stateTitle: root.querySelector('.vt-state-title')?.textContent?.trim() ?? null,
       refreshDisabled: root.querySelector('.vt-refresh')?.disabled ?? null,
       tooltipHidden: root.querySelector('.vt-tooltip')?.hidden ?? null,
+      textView: {
+        present: Boolean(root.querySelector('.vt-text-view')),
+        ariaLabel: root.querySelector('.vt-text-view')?.getAttribute('aria-label') ?? null,
+        rows: [...root.querySelectorAll('.vt-text-row')].map((row) => {
+          const dot = row.querySelector('.vt-text-dot');
+          const kind = row.querySelector('.vt-text-kind');
+          const dotStyle = dot ? getComputedStyle(dot) : null;
+          const kindStyle = kind ? getComputedStyle(kind) : null;
+          return {
+            className: row.getAttribute('class'),
+            kind: kind?.textContent?.replace(/\s+/g, ' ').trim() ?? null,
+            when:
+              row
+                .querySelector('.vt-text-when')
+                ?.textContent?.replace(/\s+/g, ' ')
+                .trim() ?? null,
+            times: [...row.querySelectorAll('.vt-text-when time')].map((el) => ({
+              text: el.textContent,
+              datetime: el.getAttribute('datetime'),
+            })),
+            height: row.querySelector('.vt-text-height')?.textContent?.trim() ?? null,
+            empty: row.querySelector('.vt-text-empty')?.textContent?.trim() ?? null,
+            rowBackground: getComputedStyle(row).backgroundColor,
+            kindColor: kindStyle?.color ?? null,
+            dotBackground: dotStyle?.backgroundColor ?? null,
+            dotBorder: dotStyle?.borderTopColor ?? null,
+          };
+        }),
+      },
+    };
+  }, id);
+}
+
+async function inspectTimetable(page, id = 'a') {
+  return page.evaluate((cardId) => {
+    const root = document.querySelector(`#wrap-${cardId} view-tide-card`)?.shadowRoot;
+    const section = root?.querySelector('.vt-timetable');
+    const readEntries = (row, selector) =>
+      [...row.querySelectorAll(`${selector} .vt-timetable-entry`)].map((entry) => ({
+        time: entry.querySelector('.vt-timetable-time')?.textContent?.trim() ?? null,
+        datetime: entry.querySelector('.vt-timetable-time')?.getAttribute('datetime') ?? null,
+        height: entry.querySelector('.vt-timetable-height')?.textContent?.trim() ?? null,
+        current: entry.classList.contains('vt-timetable-entry--current'),
+        ariaCurrent: entry.getAttribute('aria-current'),
+        background: getComputedStyle(entry).backgroundColor,
+      }));
+    return {
+      present: Boolean(section),
+      ariaLabel: section?.getAttribute('aria-label') ?? null,
+      title: section?.querySelector('.vt-timetable-title')?.textContent?.trim() ?? null,
+      headers: [...(section?.querySelectorAll('thead th') ?? [])].map((el) =>
+        el.textContent?.trim()
+      ),
+      rows: [...(section?.querySelectorAll('tbody .vt-timetable-row') ?? [])].map((row) => ({
+        key: row.getAttribute('data-day'),
+        className: row.getAttribute('class'),
+        ariaCurrent: row.getAttribute('aria-current'),
+        date: row.querySelector('.vt-timetable-date time')?.textContent?.trim() ?? null,
+        today: row.querySelector('.vt-timetable-today')?.textContent?.trim() ?? null,
+        now: row.querySelector('.vt-timetable-now')?.textContent?.trim() ?? null,
+        rowBackground: getComputedStyle(row.querySelector('td')).backgroundColor,
+        high: readEntries(row, '.vt-timetable-cell--high'),
+        low: readEntries(row, '.vt-timetable-cell--low'),
+        emptyCount: row.querySelectorAll('.vt-timetable-empty').length,
+      })),
     };
   }, id);
 }
@@ -481,9 +559,11 @@ test('registers the card, card picker metadata and stub configuration', async ()
       api_key: '',
       refresh_interval: 30,
       forecast_days: 2,
+      view: 'graphical',
       chart_height: 164,
       show_heights: false,
       show_times: true,
+      show_timetable: false,
     });
     assert.equal(info.editorTag, 'VIEW-TIDE-EDITOR');
     assert.equal(info.editorIsElement, true);
@@ -671,6 +751,388 @@ test('forecast_days selects 1, 3, 4 (days alias) or 7 days and updates the title
     assertNoOverflow(await overflowState(page), 'forecast day options');
     await page.locator('#wrap-c view-tide-card').screenshot({
       path: path.join(SCREENSHOTS_DIR, 'desktop-seven-days.png'),
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+test('text view shows next high and low tide dates and times without rendering a chart', async () => {
+  const session = await openPage({ stageWidth: 754 });
+  const { page } = session;
+  try {
+    await mountCard(page, 'a', { view: 'text' });
+    await waitForTextView(page, 'a');
+    await waitForCallCount(page, 1);
+
+    const request = (await calls(page))[0];
+    assert.equal(request.query.start, '2026-12-27T11:00:00Z');
+    assert.equal(request.query.end, '2026-12-29T11:00:00Z');
+
+    const info = await inspectCard(page);
+    assert.equal(info.title.text, 'Auckland 2 Day Tides');
+    assert.equal(info.svg.rect, null, 'text view should not render the SVG chart');
+    assert.equal(info.markers.length, 0);
+    assert.equal(info.textView.present, true);
+    assert.equal(info.textView.ariaLabel, 'Auckland tide summary');
+    assert.equal(info.textView.rows.length, 2);
+
+    const [high, low] = info.textView.rows;
+    assert.equal(high.className, 'vt-text-row vt-text-row--high');
+    assert.equal(high.kind, 'Next high tide');
+    assert.equal(high.when, 'at 11:49 PM on Monday, December 28, 2026');
+    assert.equal(high.height, '1.61 m');
+    assert.deepEqual(high.times, [
+      { text: '11:49 PM', datetime: '2026-12-28T10:49:00.000Z' },
+      { text: 'Monday, December 28, 2026', datetime: '2026-12-28T10:49:00.000Z' },
+    ]);
+    assert.equal(high.dotBackground, 'rgb(78, 124, 242)');
+
+    assert.equal(low.className, 'vt-text-row vt-text-row--low');
+    assert.equal(low.kind, 'Next low tide');
+    assert.equal(low.when, 'at 5:38 PM on Monday, December 28, 2026');
+    assert.equal(low.height, '-1.38 m');
+    assert.deepEqual(low.times, [
+      { text: '5:38 PM', datetime: '2026-12-28T04:38:00.000Z' },
+      { text: 'Monday, December 28, 2026', datetime: '2026-12-28T04:38:00.000Z' },
+    ]);
+    assert.equal(low.dotBackground, 'rgb(255, 255, 255)');
+    assert.equal(low.dotBorder, 'rgb(78, 124, 242)');
+
+    // Earlier events on the same day are not presented as "next".
+    assert.equal(info.bodyText.includes('5:21 AM'), false);
+    assert.equal(info.bodyText.includes('11:32 AM'), false);
+    assert.equal(info.shadowHtml.includes(API_KEY), false);
+    assertNoOverflow(await overflowState(page), 'desktop text');
+    await page.locator('#wrap-a view-tide-card').screenshot({
+      path: path.join(SCREENSHOTS_DIR, 'desktop-text-light.png'),
+    });
+
+    await page.evaluate(() => {
+      window.__vtHarness.setTheme('dark');
+      window.__vtHarness.updateHass('a', { themes: { darkMode: true } });
+    });
+    await page.waitForFunction(
+      () => document.querySelector('#wrap-a view-tide-card')?.getAttribute('data-dark') === 'true'
+    );
+    const dark = await inspectCard(page);
+    assert.equal(dark.dark, 'true');
+    assert.equal(dark.textView.rows[0].rowBackground, 'rgb(27, 41, 61)');
+    assert.equal(dark.textView.rows[0].kindColor, 'rgb(238, 242, 250)');
+    assert.equal(dark.textView.rows[0].dotBackground, 'rgb(155, 183, 255)');
+    assert.equal((await calls(page)).length, 1, 'theme change never refetches');
+    assertNoOverflow(await overflowState(page), 'desktop text dark');
+    await page.locator('#wrap-a view-tide-card').screenshot({
+      path: path.join(SCREENSHOTS_DIR, 'desktop-text-dark.png'),
+    });
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.evaluate(() => window.__vtHarness.setStageWidth(320));
+    await page.waitForFunction(() => {
+      const card = document.querySelector('#wrap-a view-tide-card');
+      return card?.getBoundingClientRect().width <= 320;
+    });
+    const narrow = await inspectCard(page);
+    assert.equal(narrow.textView.rows.length, 2);
+    assert.ok(narrow.cardOverflowX <= 0);
+    assertNoOverflow(await overflowState(page), 'mobile 320 text');
+    await page.locator('#wrap-a view-tide-card').screenshot({
+      path: path.join(SCREENSHOTS_DIR, 'mobile-text-dark.png'),
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+test('switching between graphical and text views re-renders without refetching', async () => {
+  const session = await openPage({ stageWidth: 754 });
+  const { page } = session;
+  try {
+    await mountCard(page);
+    await waitForChart(page, 'a', 7);
+    await waitForCallCount(page, 1);
+
+    await page.evaluate(
+      (config) => window.__vtHarness.mountCard('a', config),
+      baseConfig({ view: 'text' })
+    );
+    await waitForTextView(page, 'a');
+    assert.equal((await calls(page)).length, 1, 'switching to text reuses the forecast');
+    let info = await inspectCard(page);
+    assert.equal(info.svg.rect, null);
+    assert.equal(info.textView.rows[0].when, 'at 11:49 PM on Monday, December 28, 2026');
+
+    await page.evaluate(
+      (config) => window.__vtHarness.mountCard('a', config),
+      baseConfig({ view: 'graphical' })
+    );
+    await waitForChart(page, 'a', 7);
+    assert.equal((await calls(page)).length, 1, 'switching back to graphical reuses the forecast');
+    info = await inspectCard(page);
+    assert.equal(info.textView.present, false);
+    assert.notEqual(info.svg.rect, null);
+  } finally {
+    await session.close();
+  }
+});
+
+test('text view shares safe error, stale-retry and automatic refresh behavior', async () => {
+  const session = await openPage({ stageWidth: 754 });
+  const { page } = session;
+  const alertTitle = (title) =>
+    page.waitForFunction(
+      (expected) => {
+        const root = document.querySelector('#wrap-a view-tide-card')?.shadowRoot;
+        return root?.querySelector('.vt-alert-title')?.textContent === expected;
+      },
+      title
+    );
+  try {
+    await page.evaluate(() =>
+      window.__vtHarness.respondWith({
+        status: 503,
+        body: 'RAW_TEXT_ERROR_MARKER',
+      })
+    );
+    await mountCard(page, 'a', { view: 'text' });
+    await waitForStateTitle(page, 'Stormglass is temporarily unavailable');
+    await waitForCallCount(page, 1);
+    let info = await inspectCard(page);
+    assert.equal(info.textView.present, false, 'no summary before a forecast exists');
+    assert.ok(info.bodyText.includes('Try again'));
+    assert.equal(info.shadowHtml.includes('RAW_TEXT_ERROR_MARKER'), false);
+    assert.equal(info.shadowHtml.includes(API_KEY), false);
+
+    // Retry recovers into the text summary.
+    await page.evaluate(() => window.__vtHarness.respondFixture());
+    await page.locator('#wrap-a view-tide-card .vt-btn').click();
+    await waitForTextView(page, 'a');
+    await waitForCallCount(page, 2);
+    info = await inspectCard(page);
+    assert.equal(info.stateTitle, null);
+    assert.equal(info.textView.rows[0].height, '1.61 m');
+    assert.equal(info.textView.rows[1].height, '-1.38 m');
+
+    // A failed refresh keeps the summary readable and warns safely.
+    await page.evaluate(() =>
+      window.__vtHarness.respondWith({
+        status: 503,
+        body: 'RAW_TEXT_STALE_MARKER',
+      })
+    );
+    await page.locator('#wrap-a view-tide-card .vt-refresh').click();
+    await alertTitle('Stormglass is temporarily unavailable');
+    await waitForCallCount(page, 3);
+    info = await inspectCard(page);
+    assert.ok(info.alert.includes('Showing saved forecast from'));
+    assert.equal(info.shadowHtml.includes('RAW_TEXT_STALE_MARKER'), false);
+    assert.equal(info.shadowHtml.includes(API_KEY), false);
+    assert.equal(info.textView.present, true);
+    assert.equal(info.textView.rows.length, 2);
+    assert.equal(info.textView.rows[0].when, 'at 11:49 PM on Monday, December 28, 2026');
+
+    // Retry clears the warning without switching away from the text view.
+    await page.evaluate(() => window.__vtHarness.respondFixture());
+    await page.locator('#wrap-a view-tide-card .vt-link-btn').click();
+    await page.waitForFunction(() => {
+      const root = document.querySelector('#wrap-a view-tide-card')?.shadowRoot;
+      return !root?.querySelector('.vt-alert') && root?.querySelectorAll('.vt-text-row').length === 2;
+    });
+    await waitForCallCount(page, 4);
+
+    // Automatic refresh redraws the text summary with new data.
+    const updated = patchedFixture({ 5: { height: 1.72 }, 4: { height: -1.23 } });
+    await page.evaluate((payload) => window.__vtHarness.respondWith({ body: payload }), updated);
+    await page.clock.fastForward(30 * 60 * 1000 + 1000);
+    await waitForCallCount(page, 5);
+    await page.waitForFunction(() => {
+      const root = document.querySelector('#wrap-a view-tide-card')?.shadowRoot;
+      return root?.querySelectorAll('.vt-text-height')[0]?.textContent?.trim() === '1.72 m';
+    });
+    info = await inspectCard(page);
+    assert.equal(info.textView.rows[0].height, '1.72 m');
+    assert.equal(info.textView.rows[1].height, '-1.23 m');
+    assert.equal(info.alert, null);
+    assert.equal(info.svg.rect, null);
+  } finally {
+    await session.close();
+  }
+});
+
+test('optional tides timetable shows Date, High and Low per day and highlights today and current time', async () => {
+  const session = await openPage({ stageWidth: 754 });
+  const { page } = session;
+  try {
+    await mountCard(page, 'a', { show_timetable: true, forecast_days: 3 });
+    await waitForChart(page, 'a', 11);
+    await waitForCallCount(page, 1);
+
+    // One wider request feeds both the 3-day chart and the full timetable.
+    const request = (await calls(page))[0];
+    assert.equal(request.query.start, '2026-12-27T11:00:00Z');
+    assert.equal(request.query.end, '2027-01-03T11:00:00Z');
+    const chartInfo = await inspectCard(page);
+    assert.equal(chartInfo.title.text, 'Auckland 3 Day Tides');
+    assert.deepEqual(
+      chartInfo.headings.map((heading) => heading.text),
+      ['MON 28 DEC', 'TUE 29 DEC', 'WED 30 DEC']
+    );
+    assert.equal(chartInfo.markers.length, 11);
+
+    let table = await inspectTimetable(page);
+    assert.equal(table.present, true);
+    assert.equal(table.ariaLabel, 'Auckland tides timetable');
+    assert.equal(table.title, 'Tides timetable');
+    assert.deepEqual(table.headers, ['Date', 'High', 'Low']);
+    assert.deepEqual(
+      table.rows.map((row) => row.key),
+      ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']
+    );
+    assert.deepEqual(
+      table.rows.map((row) => row.date),
+      ['SUN 27 DEC', 'MON 28 DEC', 'TUE 29 DEC', 'WED 30 DEC', 'THU 31 DEC']
+    );
+
+    const [before, today, tomorrow, thirdDay, after] = table.rows;
+    assert.equal(before.ariaCurrent, null);
+    assert.equal(before.today, null);
+    assert.equal(before.now, null);
+    assert.equal(today.className, 'vt-timetable-row vt-timetable-row--today');
+    assert.equal(today.ariaCurrent, 'date');
+    assert.equal(today.today, 'Today');
+    assert.equal(today.now, 'Now 12:00 PM');
+    assert.notEqual(today.rowBackground, tomorrow.rowBackground);
+    assert.equal(tomorrow.ariaCurrent, null);
+    assert.equal(tomorrow.today, null);
+    assert.equal(tomorrow.now, null);
+    assert.equal(thirdDay.ariaCurrent, null);
+    assert.equal(after.ariaCurrent, null);
+
+    assert.deepEqual(
+      before.high.map(({ time, height }) => ({ time, height })),
+      [{ time: '11:05 PM', height: '1.32 m' }]
+    );
+    assert.deepEqual(
+      before.low.map(({ time, height }) => ({ time, height })),
+      [{ time: '4:49 PM', height: '-1.44 m' }]
+    );
+    assert.deepEqual(
+      today.high.map(({ time, height }) => ({ time, height })),
+      [
+        { time: '11:32 AM', height: '1.49 m' },
+        { time: '11:49 PM', height: '1.61 m' },
+      ]
+    );
+    assert.deepEqual(
+      today.low.map(({ time, height }) => ({ time, height })),
+      [
+        { time: '5:21 AM', height: '-1.56 m' },
+        { time: '5:38 PM', height: '-1.38 m' },
+      ]
+    );
+    assert.deepEqual(
+      after.high.map(({ time, height }) => ({ time, height })),
+      [{ time: '1:04 AM', height: '1.46 m' }]
+    );
+    assert.deepEqual(after.low, []);
+    assert.equal(after.emptyCount, 1);
+    assert.equal(today.high.length + today.low.length, 4);
+    assert.equal(tomorrow.high.length + tomorrow.low.length, 3);
+    assert.equal(thirdDay.high.length + thirdDay.low.length, 4);
+
+    const allEntries = table.rows.flatMap((row) => [...row.high, ...row.low]);
+    assert.equal(allEntries.length, 14);
+    const currentEntries = allEntries.filter((entry) => entry.current);
+    assert.equal(currentEntries.length, 1);
+    assert.equal(today.high[0].current, true);
+    assert.equal(today.high[0].ariaCurrent, 'time');
+    assert.notEqual(today.high[0].background, today.high[1].background);
+    assert.equal(today.high[0].datetime, '2026-12-27T22:32:00.000Z');
+    // Records outside the 3-day chart window are still listed in the timetable.
+    assert.equal(
+      allEntries.some((entry) => entry.datetime === '2026-12-27T03:49:00.000Z'),
+      true
+    );
+    assert.equal(
+      allEntries.some((entry) => entry.datetime === '2026-12-30T12:04:00.000Z'),
+      true
+    );
+    const info = await inspectCard(page);
+    assert.equal(info.shadowHtml.includes(API_KEY), false);
+    assert.equal(info.bodyText.includes('4:49 PM'), true);
+    assertNoOverflow(await overflowState(page), 'desktop timetable');
+    await page.locator('#wrap-a view-tide-card').screenshot({
+      path: path.join(SCREENSHOTS_DIR, 'desktop-timetable-light.png'),
+    });
+
+    // Dark theme updates the timetable highlight tokens without refetching.
+    await page.evaluate(() => {
+      window.__vtHarness.setTheme('dark');
+      window.__vtHarness.updateHass('a', { themes: { darkMode: true } });
+    });
+    await page.waitForFunction(
+      () => document.querySelector('#wrap-a view-tide-card')?.getAttribute('data-dark') === 'true'
+    );
+    const darkTable = await inspectTimetable(page);
+    assert.notEqual(darkTable.rows[1].rowBackground, today.rowBackground);
+    assert.equal(darkTable.rows[1].today, 'Today');
+    assert.equal(
+      darkTable.rows.flatMap((row) => [...row.high, ...row.low]).filter((entry) => entry.current).length,
+      1
+    );
+    assert.equal((await calls(page)).length, 1, 'theme change never refetches');
+
+    // The same timetable is available alongside the text view and is render-only.
+    await page.evaluate(() => window.__vtHarness.setTheme('light'));
+    await page.evaluate(
+      (config) => window.__vtHarness.mountCard('a', config),
+      baseConfig({ view: 'text', show_timetable: true, forecast_days: 3 })
+    );
+    await waitForTextView(page, 'a');
+    table = await inspectTimetable(page);
+    assert.equal(table.present, true);
+    assert.equal(table.rows.length, 5);
+    assert.equal((await inspectCard(page)).textView.rows.length, 2);
+    assert.equal((await calls(page)).length, 1, 'switching view keeps the table without refetching');
+
+    // Disabling the option removes only the timetable and still reuses the forecast.
+    await page.evaluate(
+      (config) => window.__vtHarness.mountCard('a', config),
+      baseConfig({ view: 'text', show_timetable: false, forecast_days: 3 })
+    );
+    await page.waitForFunction(() => {
+      const root = document.querySelector('#wrap-a view-tide-card')?.shadowRoot;
+      return Boolean(root?.querySelector('.vt-text-view')) && !root?.querySelector('.vt-timetable');
+    });
+    assert.equal((await inspectTimetable(page)).present, false);
+    assert.equal((await calls(page)).length, 1);
+
+    // The three-column timetable fits a 320 px viewport without page overflow.
+    await page.evaluate(
+      (config) => window.__vtHarness.mountCard('a', config),
+      baseConfig({ show_timetable: true, forecast_days: 3 })
+    );
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.evaluate(() => window.__vtHarness.setStageWidth(320));
+    await page.waitForFunction(() => {
+      const card = document.querySelector('#wrap-a view-tide-card');
+      const root = card?.shadowRoot;
+      return (
+        card?.getBoundingClientRect().width <= 320 &&
+        root?.querySelector('.vt-chart-svg')?.getAttribute('viewBox') === '0 0 262 164'
+      );
+    });
+    const narrow = await inspectCard(page);
+    const narrowTable = await inspectTimetable(page);
+    assert.equal(narrowTable.present, true);
+    assert.equal(narrowTable.rows.length, 5);
+    assert.equal(narrowTable.rows[1].today, 'Today');
+    assert.equal(narrowTable.rows[1].now, 'Now 12:00 PM');
+    assert.ok(narrow.cardOverflowX <= 0);
+    assertNoOverflow(await overflowState(page), 'mobile 320 timetable');
+    assert.equal((await calls(page)).length, 1);
+    await page.locator('#wrap-a view-tide-card').screenshot({
+      path: path.join(SCREENSHOTS_DIR, 'mobile-timetable.png'),
     });
   } finally {
     await session.close();
@@ -1637,6 +2099,7 @@ test('visual editor validates fields, emits only valid config and preserves unkn
       'Time zone override',
       'Refresh interval (minutes)',
       'Days to display',
+      'View',
       'Chart height (px)',
       'Tide datum',
     ]) {
@@ -1653,11 +2116,14 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     assert.equal(edState.fields.refresh_interval.value, '30');
     assert.equal(edState.fields.forecast_days.value, '2');
     assert.deepEqual(edState.fields.forecast_days.options, ['1', '2', '3', '4', '5', '6', '7']);
+    assert.equal(edState.fields.view.value, 'graphical');
+    assert.deepEqual(edState.fields.view.options, ['graphical', 'text']);
     assert.equal(edState.fields.chart_height.value, '164');
     assert.equal(edState.fields.datum.value, 'MSL');
     assert.deepEqual(edState.fields.datum.options, ['MSL', 'LAT', 'MLLW', 'MLW', 'MHW', 'MHHW', 'HAT']);
     assert.equal(edState.fields.show_heights.checked, false);
     assert.equal(edState.fields.show_times.checked, true);
+    assert.equal(edState.fields.show_timetable.checked, false);
     assert.equal(edState.hint, 'Auto-detected time zone: Pacific/Auckland. Leave blank to use automatic detection.');
     assert.deepEqual(edState.errors, {});
     assert.deepEqual(edState.errorsVisible, []);
@@ -1707,9 +2173,11 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     assert.equal(last.api_key, API_KEY);
     assert.equal(last.refresh_interval, 30);
     assert.equal(last.forecast_days, 2);
+    assert.equal(last.view, 'graphical');
     assert.equal(last.chart_height, 164);
     assert.equal(last.show_heights, false);
     assert.equal(last.show_times, true);
+    assert.equal(last.show_timetable, false);
     assert.equal(last.datum, 'MSL');
     assert.equal('timezone' in last, false);
     assert.equal('proxy_url' in last, false);
@@ -1782,6 +2250,18 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     last = (await editorEvents(page)).at(-1);
     assert.equal(last.forecast_days, 2);
 
+    // View selector emits canonical graphical/text values.
+    await ed('[name="view"]').selectOption('text');
+    await waitForEditorEventCount(page, expectedEvents + 1);
+    expectedEvents += 1;
+    last = (await editorEvents(page)).at(-1);
+    assert.equal(last.view, 'text');
+    await ed('[name="view"]').selectOption('graphical');
+    await waitForEditorEventCount(page, expectedEvents + 1);
+    expectedEvents += 1;
+    last = (await editorEvents(page)).at(-1);
+    assert.equal(last.view, 'graphical');
+
     // Time zone override validation, override hint and clearing back to auto.
     await ed('[name="timezone"]').fill('Not/AZone');
     await waitForEditorError(
@@ -1818,6 +2298,10 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     await waitForEditorEventCount(page, expectedEvents + 1);
     expectedEvents += 1;
     assert.equal((await editorEvents(page)).at(-1).show_times, false);
+    await ed('[name="show_timetable"]').check();
+    await waitForEditorEventCount(page, expectedEvents + 1);
+    expectedEvents += 1;
+    assert.equal((await editorEvents(page)).at(-1).show_timetable, true);
     await ed('[name="datum"]').selectOption('LAT');
     await waitForEditorEventCount(page, expectedEvents + 1);
     expectedEvents += 1;
@@ -1938,10 +2422,12 @@ test('empty editor configuration shows required-field errors until all required 
       api_key: 'editor-key-123',
       refresh_interval: 30,
       forecast_days: 2,
+      view: 'graphical',
       chart_height: 164,
       datum: 'MSL',
       show_heights: false,
       show_times: true,
+      show_timetable: false,
     });
     state = await readEditor(page, 'empty');
     assert.deepEqual(state.errors, {});

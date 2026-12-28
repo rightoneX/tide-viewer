@@ -8,6 +8,9 @@
 export const TIDE_DATUMS = ['MSL', 'LAT', 'MLLW', 'MLW', 'MHW', 'MHHW', 'HAT'] as const;
 export type TideDatum = (typeof TIDE_DATUMS)[number];
 
+export const TIDE_VIEWS = ['graphical', 'text'] as const;
+export type TideView = (typeof TIDE_VIEWS)[number];
+
 export type TideType = 'high' | 'low';
 
 /** A single high or low tide returned by Stormglass. */
@@ -73,9 +76,11 @@ export type ConfigIssueField =
   | 'proxy_url'
   | 'refresh_interval'
   | 'forecast_days'
+  | 'view'
   | 'chart_height'
   | 'show_heights'
   | 'show_times'
+  | 'show_timetable'
   | 'datum'
   | 'general';
 
@@ -96,9 +101,11 @@ export interface ResolvedConfig {
   refreshIntervalMs: number;
   refreshIntervalConfigured: boolean;
   forecastDays: number;
+  view: TideView;
   chartHeight: number;
   showHeights: boolean;
   showTimes: boolean;
+  showTimetable: boolean;
   datum: TideDatum;
   issues: ConfigIssue[];
   /** Stable key for all settings that require a new API request. Never rendered. */
@@ -140,8 +147,10 @@ export interface HassLike {
 
 export const DEFAULT_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 export const DEFAULT_FORECAST_DAYS = 2;
+export const DEFAULT_VIEW: TideView = 'graphical';
 export const MIN_FORECAST_DAYS = 1;
 export const MAX_FORECAST_DAYS = 7;
+export const DEFAULT_SHOW_TIMETABLE = false;
 export const DEFAULT_CHART_HEIGHT = 164;
 export const MIN_CHART_HEIGHT = 136;
 export const MAX_CHART_HEIGHT = 420;

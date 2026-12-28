@@ -52,6 +52,13 @@ export const CARD_STYLES = /* css */ `
   --vt-alert-border: #f0d18d;
   --vt-alert-text: #684905;
 
+  --vt-timetable-today-bg: #e9f1ff;
+  --vt-timetable-today-border: #4e7cf2;
+  --vt-timetable-current-bg: #d6e4ff;
+  --vt-timetable-current-ring: #6f95ff;
+  --vt-timetable-chip-bg: #4e7cf2;
+  --vt-timetable-chip-text: #ffffff;
+
   --vt-card-radius: var(--ha-card-border-radius, 12px);
   --vt-card-border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #e4e8ef));
   --vt-card-shadow: var(--ha-card-box-shadow, none);
@@ -100,6 +107,13 @@ export const CARD_STYLES = /* css */ `
   --vt-alert-bg: rgba(255, 193, 84, 0.12);
   --vt-alert-border: rgba(255, 193, 84, 0.36);
   --vt-alert-text: #ffd993;
+
+  --vt-timetable-today-bg: rgba(138, 169, 255, 0.14);
+  --vt-timetable-today-border: #8aa9ff;
+  --vt-timetable-current-bg: rgba(138, 169, 255, 0.26);
+  --vt-timetable-current-ring: rgba(155, 183, 255, 0.68);
+  --vt-timetable-chip-bg: #9bb7ff;
+  --vt-timetable-chip-text: #15203a;
 }
 
 *, *::before, *::after {
@@ -538,6 +552,260 @@ export const CARD_STYLES = /* css */ `
   color: var(--vt-tooltip-text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+/* Text view ------------------------------------------------------------ */
+
+.vt-text-view {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.vt-text-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 16px;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--vt-plot-border);
+  border-radius: 10px;
+  background: var(--vt-plot-bg);
+}
+
+.vt-text-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  color: var(--vt-heading);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.vt-text-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.vt-text-row--high .vt-text-dot {
+  border: 1.5px solid var(--vt-marker-high-ring);
+  background: var(--vt-marker-high);
+}
+
+.vt-text-row--low .vt-text-dot {
+  border: 2px solid var(--vt-marker-high);
+  background: var(--vt-marker-low-fill);
+}
+
+.vt-text-value {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.vt-text-when {
+  margin: 0;
+  min-width: 0;
+  color: var(--vt-text);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.vt-text-when time {
+  font-variant-numeric: tabular-nums;
+}
+
+.vt-text-height {
+  flex: 0 0 auto;
+  color: var(--vt-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vt-text-row--empty .vt-text-empty {
+  margin: 0;
+  min-width: 0;
+  color: var(--vt-secondary);
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .vt-text-value {
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+}
+
+/* Tides timetable ------------------------------------------------------- */
+
+.vt-timetable {
+  min-width: 0;
+  margin-top: 13px;
+}
+
+.vt-timetable-title {
+  margin: 0 0 6px;
+  color: var(--vt-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.vt-timetable-wrap {
+  overflow: hidden;
+  border: 1px solid var(--vt-plot-border);
+  border-radius: 10px;
+  background: var(--vt-plot-bg);
+}
+
+.vt-timetable-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  color: var(--vt-text);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.vt-timetable-col {
+  padding: 7px 8px;
+  color: var(--vt-secondary);
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.055em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.vt-timetable-col--date { width: 32%; }
+.vt-timetable-col--high,
+.vt-timetable-col--low { width: 34%; }
+
+.vt-timetable-row > * {
+  padding: 7px 8px;
+  border-top: 1px solid var(--vt-plot-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.vt-timetable-date {
+  color: var(--vt-heading);
+  font-weight: 700;
+}
+
+.vt-timetable-date time {
+  display: block;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+
+.vt-timetable-row--today > * {
+  background: var(--vt-timetable-today-bg);
+}
+
+.vt-timetable-row--today .vt-timetable-date {
+  box-shadow: inset 3px 0 0 var(--vt-timetable-today-border);
+}
+
+.vt-timetable-today {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--vt-timetable-chip-bg);
+  color: var(--vt-timetable-chip-text);
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.vt-timetable-now {
+  display: block;
+  margin-top: 3px;
+  color: var(--vt-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.vt-timetable-entry {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1px 5px;
+  margin: 0 -4px 2px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vt-timetable-entry:last-child {
+  margin-bottom: 0;
+}
+
+.vt-timetable-entry--current {
+  background: var(--vt-timetable-current-bg);
+  box-shadow: inset 0 0 0 1px var(--vt-timetable-current-ring);
+}
+
+.vt-timetable-time {
+  color: var(--vt-text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.vt-timetable-height {
+  color: var(--vt-secondary);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.vt-timetable-empty {
+  color: var(--vt-secondary);
+}
+
+@media (max-width: 420px) {
+  .vt-timetable-col,
+  .vt-timetable-row > * {
+    padding: 6px 5px;
+  }
+
+  .vt-timetable-row > * {
+    font-size: 11.5px;
+  }
+
+  .vt-timetable-date time {
+    font-size: 10.5px;
+  }
+
+  .vt-timetable-entry {
+    gap: 0 3px;
+    margin: 0 -3px 2px;
+    padding: 2px 3px;
+  }
+
+  .vt-timetable-height {
+    font-size: 10px;
+  }
 }
 
 /* Screen-reader-only forecast list ------------------------------------- */

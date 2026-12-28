@@ -557,7 +557,7 @@ test('registers the card, card picker metadata and stub configuration', async ()
       latitude: -36.8485,
       longitude: 174.7635,
       api_key: '',
-      refresh_interval: 30,
+      refresh_interval: 720,
       forecast_days: 2,
       view: 'graphical',
       chart_height: 164,
@@ -894,7 +894,7 @@ test('text view shares safe error, stale-retry and automatic refresh behavior', 
         body: 'RAW_TEXT_ERROR_MARKER',
       })
     );
-    await mountCard(page, 'a', { view: 'text' });
+    await mountCard(page, 'a', { view: 'text', refresh_interval: 30 });
     await waitForStateTitle(page, 'Stormglass is temporarily unavailable');
     await waitForCallCount(page, 1);
     let info = await inspectCard(page);
@@ -1188,12 +1188,19 @@ test('does not refetch on unrelated hass updates, theme changes or quick remount
     await page.waitForTimeout(80);
     assert.equal((await calls(page)).length, 1);
 
-    // Remounting inside the short reuse window uses the in-memory cache.
+    // Re-displaying/remounting within the 720-minute refresh interval reuses
+    // the cached forecast instead of refreshing on every card display.
+    await page.clock.fastForward(2 * 60 * 60 * 1000);
+    assert.equal((await calls(page)).length, 1, 'no refresh before the 720-minute interval');
     await page.evaluate(() => window.__vtHarness.unmountCard('a'));
     await mountCard(page);
     await waitForChart(page, 'a', 7);
     await page.waitForTimeout(80);
-    assert.equal((await calls(page)).length, 1, 'quick remount should not issue another request');
+    assert.equal(
+      (await calls(page)).length,
+      1,
+      'remount within the refresh interval should not issue another request'
+    );
     const remounted = await inspectCard(page);
     assert.equal(remounted.markers.length, 7);
     assert.equal(remounted.dark, 'false');
@@ -1927,7 +1934,7 @@ test('automatic refresh fires after the configured interval and redraws new data
   const session = await openPage({ stageWidth: 754 });
   const { page } = session;
   try {
-    await mountCard(page);
+    await mountCard(page, 'a', { refresh_interval: 30 });
     await waitForChart(page, 'a', 7);
     await waitForCallCount(page, 1);
     const before = await inspectCard(page);
@@ -2420,7 +2427,7 @@ test('empty editor configuration shows required-field errors until all required 
       latitude: -36.8485,
       longitude: 174.7635,
       api_key: 'editor-key-123',
-      refresh_interval: 30,
+      refresh_interval: 720,
       forecast_days: 2,
       view: 'graphical',
       chart_height: 164,

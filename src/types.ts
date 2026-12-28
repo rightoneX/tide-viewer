@@ -145,7 +145,7 @@ export interface HassLike {
   [key: string]: unknown;
 }
 
-export const DEFAULT_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+export const DEFAULT_REFRESH_INTERVAL_MS = 720 * 60 * 1000;
 export const DEFAULT_FORECAST_DAYS = 2;
 export const DEFAULT_VIEW: TideView = 'graphical';
 export const MIN_FORECAST_DAYS = 1;

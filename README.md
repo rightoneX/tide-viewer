@@ -13,7 +13,7 @@ The card is a dependency-light TypeScript custom element built into a single IIF
 - **Smooth tide curve** — cubic Bézier path with zero-slope tangents at every high and low, subtle area fill, thin gridlines and uppercase day headings.
 - **Distinct markers and tooltips** — solid dot for high tide, ringed dot for low tide, guide line to the plot floor. Hover, tap or keyboard focus shows the tide type, time and height.
 - **Accessible interaction** — markers are focusable with `Enter`/`Space` to pin, arrow keys plus `Home`/`End` to move, and `Escape` to dismiss. A screen-reader event list mirrors the chart.
-- **Resilient fetching** — concurrent identical cards share one request, short-lived cached forecasts avoid duplicate calls when navigating views, overlapping requests are prevented, and the last successful forecast stays visible with a warning when a refresh fails.
+- **Resilient fetching** — concurrent identical cards share one request, cached forecasts are reused for the configured refresh interval (default 12 hours) so re-displaying or remounting the card does not trigger a new request, overlapping requests are prevented, and the last successful forecast stays visible with a warning when a refresh fails.
 - **Visual editor** — card-picker registration, inline validation, API-key show/hide and an automatic time-zone hint. Unknown configuration keys are preserved.
 - **Optional server-side proxy** — keep the Stormglass key off the browser with a small backend contract and included reference proxy.
 
@@ -55,7 +55,7 @@ name: Auckland
 latitude: -36.8485
 longitude: 174.7635
 api_key: !secret stormglass_api_key
-refresh_interval: 30
+refresh_interval: 720
 forecast_days: 2
 view: graphical
 chart_height: 164
@@ -78,7 +78,7 @@ datum: MSL
 | `api_key` | direct mode | — | Stormglass API key. Required unless `proxy_url` is set. Not needed in proxy mode. |
 | `proxy_url` | no | — | Backend proxy base URL. Must be HTTPS, except loopback `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Credentials and fragments are rejected/removed. |
 | `timezone` (alias `time_zone`) | no | auto | IANA time zone such as `Pacific/Auckland`. Auto-detection uses the coordinates offline (`tz-lookup`), then Home Assistant's configured `time_zone`, then the browser zone. |
-| `refresh_interval` (alias `refresh_interval_minutes`) | no | `30` | Auto-refresh interval in minutes, from `1` to `1440`. |
+| `refresh_interval` (alias `refresh_interval_minutes`) | no | `720` | Auto-refresh interval in minutes, from `1` to `1440`. Defaults to 12 hours; cached forecasts are reused for this interval so displaying the card again does not refetch. |
 | `forecast_days` (alias `days`) | no | `2` | Number of local calendar days for the chart/text view starting today, as a whole number from `1` to `7`. When `show_timetable` is enabled, the timetable may show additional endpoint records beyond these days. |
 | `view` | no | `graphical` | Display mode: `graphical` renders the SVG tide chart; `text` shows the next upcoming high and low tide with local date, time and height. Switching views reuses the cached forecast and does not refetch. |
 | `chart_height` | no | `164` | Total SVG chart height in CSS pixels, from `136` to `420`. Used by the graphical view. |
@@ -183,9 +183,9 @@ Failures are classified into safe, static messages. The UI never renders raw res
 | `5xx` | “Stormglass is temporarily unavailable”. | Same exponential backoff as network failures. |
 | Other `4xx`, malformed JSON/data, empty data or no in-window events | Safe error explaining the request/data issue. | Normal refresh interval. |
 
-The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the graphical chart/tooltips or text summary remain usable. The same loading, error, stale-warning and retry states apply to both views. Manual refresh/retry bypasses the short reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
+The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the graphical chart/tooltips or text summary remain usable. The same loading, error, stale-warning and retry states apply to both views. Manual refresh/retry bypasses the reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
 
-A request signature is derived from coordinates, time zone, forecast days, datum, credentials/proxy (the key is hashed, never stored in the signature) and window. Successful forecasts are reused for at most `min(refresh_interval, 60 s)` across cards/views, capped at 24 entries with a 10 minute maximum age. Render-only `hass` updates, theme changes, switching between graphical and text views and disabling `show_timetable` do not refetch. Enabling `show_timetable` from a narrower cached forecast makes one wider request so the timetable can include all available days. Timers, animation frames, the `ResizeObserver`/window listener and shadow/document listeners are removed on disconnect.
+A request signature is derived from coordinates, time zone, forecast days, datum, credentials/proxy (the key is hashed, never stored in the signature) and window. Successful forecasts are reused for the configured `refresh_interval` (default 720 minutes / 12 hours) across cards, views and remounts, capped at 24 entries and never kept beyond the maximum 1440-minute interval. Re-displaying the card within that interval reuses the forecast instead of issuing another request. Render-only `hass` updates, theme changes, switching between graphical and text views and disabling `show_timetable` do not refetch. Enabling `show_timetable` from a narrower cached forecast makes one wider request so the timetable can include all available days. Timers, animation frames, the `ResizeObserver`/window listener and shadow/document listeners are removed on disconnect.
 
 ## Visual editor
 

@@ -53,6 +53,7 @@ import {
   DEFAULT_SHOW_TIMETABLE,
   DEFAULT_VIEW,
   MAX_FORECAST_DAYS,
+  MAX_REFRESH_INTERVAL_MS,
   type ForecastWindow,
   type HassLike,
   type ResolvedConfig,
@@ -66,8 +67,7 @@ import './view-tide-editor';
 /* ------------------------------------------------------------------------- */
 
 const FORECAST_CACHE_MAX_ENTRIES = 24;
-const FORECAST_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
-const FORECAST_REUSE_WINDOW_MS = 60 * 1000;
+const FORECAST_CACHE_MAX_AGE_MS = MAX_REFRESH_INTERVAL_MS;
 
 interface ForecastCacheEntry {
   forecast: TideForecast;
@@ -99,16 +99,16 @@ function pruneForecastCache(now: number): void {
 }
 
 export interface LoadTideForecastOptions {
-  /** Skip the short reuse cache, but still join an in-flight request. */
+  /** Skip the reuse cache, but still join an in-flight request. */
   force?: boolean;
   fetchImpl?: typeof fetch;
 }
 
 /**
  * Fetch a forecast, sharing simultaneous requests for the same location,
- * credentials, datum and window. Successful responses are reused for at most
- * `min(refreshInterval, 60 s)` so navigating between HA views does not
- * immediately spend another API request.
+ * credentials, datum and window. Successful responses are reused for the
+ * configured refresh interval so re-displaying or remounting a card does not
+ * spend another API request on every dashboard view.
  */
 export async function loadTideForecast(
   config: ResolvedConfig,
@@ -117,7 +117,7 @@ export async function loadTideForecast(
 ): Promise<TideForecast> {
   const signature = requestSignature(config, window);
   const now = Date.now();
-  const reuseMs = Math.min(config.refreshIntervalMs, FORECAST_REUSE_WINDOW_MS);
+  const reuseMs = config.refreshIntervalMs;
 
   if (!options.force && reuseMs > 0) {
     const cached = forecastCache.get(signature);

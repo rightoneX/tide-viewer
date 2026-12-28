@@ -43,6 +43,7 @@ test('minimal direct configuration resolves defaults', () => {
   assert.equal(config.timezone, AUCKLAND_TZ);
   assert.equal(config.timezoneExplicit, false);
   assert.equal(config.refreshIntervalMs, DEFAULT_REFRESH_INTERVAL_MS);
+  assert.equal(config.refreshIntervalMs, 720 * 60_000);
   assert.equal(config.refreshIntervalConfigured, false);
   assert.equal(config.forecastDays, DEFAULT_FORECAST_DAYS);
   assert.equal(config.forecastDays, 2);

@@ -1,8 +1,10 @@
-# View Tide
+# Tide Viewer
 
 A native Home Assistant custom Lovelace card that shows a configurable multi-day Stormglass tide forecast (two days by default). It can render a responsive SVG chart with high and low tide markers, real elapsed-time spacing and hover/tap/keyboard tooltips, or a compact text summary of the next high and low tides. It includes a visual configuration editor and light/dark Home Assistant theming.
 
 The card is a dependency-light TypeScript custom element built into a single IIFE bundle (`dist/view-tide-card.js`) with no runtime CDN or framework requirement.
+
+![Tide Viewer](/tide-viewer.png)
 
 ## Features
 
@@ -23,27 +25,128 @@ The card is a dependency-light TypeScript custom element built into a single IIF
 - A [Stormglass](https://stormglass.io/) API key for direct mode, **or** a compatible backend proxy.
 - Coordinates for the location to forecast.
 
-## Installation
+## Setup guide: Stormglass account to Home Assistant
 
-### HACS (custom repository)
+Follow these steps to go from a new Stormglass account to a working View Tide card (badge) on a Home Assistant dashboard.
 
-This repository is laid out as a HACS dashboard plugin, but it is not in the default HACS catalog. Add it as a custom repository of type **Dashboard** (or **Plugin** in older HACS versions), install it through HACS and let HACS add the Lovelace resource. The resource URL is:
+### 1. Create a Stormglass account and get an API key
 
-```text
-/community/view-tide-card/view-tide-card.js
+1. Open [stormglass.io](https://stormglass.io/) and choose **Sign up** / **Get API key**.
+2. Create an account, verify your email address if prompted, and sign in to the [Stormglass dashboard](https://dashboard.stormglass.io/).
+3. Find the **API key** (or **API Keys**) section in the dashboard and copy your key. Keep it somewhere private — treat it like a password. Do not commit it to Git or paste it into public screenshots.
+4. Check your Stormglass plan's daily request quota. The free plan has a limited daily quota that resets at `00:00 UTC`. View Tide makes a single request per refresh and reuses its cached forecast for `refresh_interval` (720 minutes / 12 hours by default), so normal use is about two requests per day per unique card configuration.
+
+You need this key for direct mode. If you want to avoid putting the key in the browser (recommended for shared dashboards), you can configure the included [proxy](#proxy-mode-recommended-for-shared-dashboards) later and omit `api_key` from the card.
+
+### 2. Put the View Tide file on Home Assistant
+
+Home Assistant serves files from `/config/www/` at the `/local/` URL. The card bundle must be named `view-tide-card.js` and reachable at `/config/www/community/view-tide-card/view-tide-card.js` on the Home Assistant host.
+
+#### Option A — Install with HACS (recommended)
+
+This repository is a HACS dashboard plugin, but it is not in the default HACS catalog.
+
+1. Open **HACS → Frontend** (or **HACS → Plugins** in older HACS versions).
+2. Open the three-dot menu and choose **Custom repositories**.
+3. Enter this repository's GitHub URL, select **Dashboard** (or **Plugin** in older HACS versions) as the category, and choose **Add**.
+4. Find **View Tide** in HACS and choose **Install** (or **Download**). HACS copies the prebuilt `dist/view-tide-card.js` to `/config/www/community/view-tide-card/view-tide-card.js`.
+5. Let HACS add the Lovelace resource, or verify it under **Settings → Dashboards → Resources**. The HACS resource URL is:
+
+   ```text
+   /community/view-tide-card/view-tide-card.js
+   ```
+
+   If you add it manually, set the type to **JavaScript module**.
+
+No build step is needed on the Home Assistant host when installing from HACS or using the committed `dist/view-tide-card.js`.
+
+#### Option B — Manual installation
+
+1. Copy the built bundle `dist/view-tide-card.js` from this repository (or run `npm install && npm run build` on your computer to regenerate it). No `npm install` is needed on the Home Assistant host.
+2. Access your Home Assistant configuration directory. Common ways are the **Samba share**, **SSH & Web Terminal** add-on, **Studio Code Server** add-on, or the **File editor** add-on. The configuration directory is `/config` inside Home Assistant.
+3. Create the folder and copy the file. From a Home Assistant terminal/SSH session:
+
+   ```bash
+   mkdir -p /config/www/community/view-tide-card
+   cp /path/to/dist/view-tide-card.js /config/www/community/view-tide-card/view-tide-card.js
+   ```
+
+   If you use Samba, save the file as `\\<home-assistant-host>\config\www\community\view-tide-card\view-tide-card.js` (the `/config` share is usually named `config`). Use the exact lowercase filename and folder shown above; the resource URL below depends on it.
+
+4. Continue to step 3 to register the resource.
+
+### 3. Register the Lovelace resource
+
+1. In Home Assistant open **Settings → Dashboards**.
+2. Open the three-dot menu in the top-right corner and choose **Resources**.
+3. Choose **Add resource** and enter:
+   - **URL** (manual install): `/local/community/view-tide-card/view-tide-card.js`
+   - **URL** (HACS install): `/community/view-tide-card/view-tide-card.js` — or keep the resource HACS created if it is already listed.
+   - **Resource type**: **JavaScript module**
+4. Save. If you manage Lovelace in YAML mode, add this to your Lovelace/config entry instead:
+
+   ```yaml
+   lovelace:
+     mode: yaml
+     resources:
+       - url: /local/community/view-tide-card/view-tide-card.js
+         type: module
+   ```
+
+   Use `/community/view-tide-card/view-tide-card.js` if HACS manages the resource. Restart Home Assistant if you edited YAML resources and the card does not appear, then hard-refresh the browser dashboard.
+
+No `type: module` is required inside the bundle itself; registering it as a JavaScript module resource avoids duplicate global execution by the browser.
+
+### 4. Store the API key in Home Assistant
+
+The recommended direct-mode setup is to keep the key in Home Assistant's secrets file rather than writing it directly in the dashboard:
+
+1. Edit `/config/secrets.yaml` (via File editor, Studio Code Server, Samba, or SSH).
+2. Add a line for the key you copied in step 1:
+
+   ```yaml
+   stormglass_api_key: YOUR_STORMGLASS_API_KEY
+   ```
+
+3. Save the file and restart Home Assistant so the new `!secret` value is loaded.
+4. Reference the secret as `api_key: !secret stormglass_api_key` in the card's YAML configuration.
+
+You can also paste the API key directly into the **API key** field in the visual editor or into `api_key:` in the card YAML. In direct mode the key is sent from the browser; anyone who can view the dashboard configuration or browser traffic may be able to read it. Use a restricted/separate key for Home Assistant, or use [proxy mode](#proxy-mode-recommended-for-shared-dashboards) to keep the key on a server.
+
+### 5. Add the View Tide card to your dashboard
+
+1. Open the dashboard where you want the tide chart or timetable.
+2. Choose **Edit dashboard** (pencil icon), then **Add card**.
+3. Search for **View Tide** in the card picker and select it. If it is not listed, confirm step 3 was saved, hard-refresh the browser with `Ctrl+Shift+R` / `Cmd+Shift+R`, and check **Settings → Dashboards → Resources** for errors.
+4. Fill in the card details:
+   - **Name**: e.g. `Auckland`
+   - **Latitude** and **Longitude**: decimal degrees, e.g. `-36.8485` and `174.7635`
+   - **API key**: paste the key (or edit the card as YAML and use `api_key: !secret stormglass_api_key`)
+   - Optional settings: `forecast_days`, `view: text`, `show_timetable: true`, `refresh_interval` (default `720`), `datum`, etc.
+5. Choose **Save**, then **Done** to exit dashboard editing.
+
+Minimal YAML example using a secret:
+
+```yaml
+type: custom:view-tide-card
+name: Auckland
+latitude: -36.8485
+longitude: 174.7635
+api_key: !secret stormglass_api_key
+forecast_days: 2
+show_timetable: true
 ```
 
-HACS uses `hacs.json` and the prebuilt `dist/view-tide-card.js`; no build step is needed on the Home Assistant host.
+The card should load its tide chart/timetable immediately. The visual editor also shows a **Show tides timetable** switch and accepts the API key directly if you do not use `secrets.yaml`.
 
-### Manual installation
+### 6. Verify and troubleshoot
 
-1. Run `npm install && npm run build` (or use the committed `dist/view-tide-card.js`).
-2. Copy `dist/view-tide-card.js` to `/config/www/community/view-tide-card/view-tide-card.js` on the Home Assistant host.
-3. Add the resource under **Settings → Dashboards → Resources** (or in YAML mode):
-   - URL: `/local/community/view-tide-card/view-tide-card.js`
-   - Type: **JavaScript module**
-
-No `type: module` is required in the bundle itself; registering it as a module resource avoids duplicate global execution by the browser.
+- **Card not in the Add card picker:** verify the resource URL and type, then hard-refresh the browser. Check that `/config/www/community/view-tide-card/view-tide-card.js` exists and is readable.
+- **“Stormglass API key rejected”:** recopy the key from the Stormglass dashboard, check for surrounding spaces, and ensure `secrets.yaml` uses the exact same name referenced by `!secret`. Restart Home Assistant after changing `secrets.yaml`.
+- **“Cannot reach Stormglass”:** check Home Assistant's internet connection and any proxy/DNS/firewall rules. In proxy mode, check `proxy_url`, CORS (`ALLOWED_ORIGIN`) and that the proxy is running.
+- **“Daily API quota reached”:** the Stormglass daily quota is exhausted; wait until after `00:00 UTC` for it to reset. Cached forecasts and the default 720-minute refresh interval reduce quota use.
+- **Card data looks stale:** the card intentionally reuses its forecast for `refresh_interval` (12 hours by default). Use the refresh button in the card header for a manual refresh, or lower `refresh_interval`.
+- **After updating the JS file:** hard-refresh the browser to bypass cached module assets.
 
 ## Configuration
 
@@ -69,23 +172,23 @@ datum: MSL
 
 ### Options
 
-| Key | Required | Default | Description |
-| --- | --- | --- | --- |
-| `type` | yes | — | Must be `custom:view-tide-card`. |
-| `name` | yes | — | Location name used in the title and chart description. |
-| `latitude` | yes | — | Latitude from `-90` to `90`. |
-| `longitude` | yes | — | Longitude from `-180` to `180`. |
-| `api_key` | direct mode | — | Stormglass API key. Required unless `proxy_url` is set. Not needed in proxy mode. |
-| `proxy_url` | no | — | Backend proxy base URL. Must be HTTPS, except loopback `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Credentials and fragments are rejected/removed. |
-| `timezone` (alias `time_zone`) | no | auto | IANA time zone such as `Pacific/Auckland`. Auto-detection uses the coordinates offline (`tz-lookup`), then Home Assistant's configured `time_zone`, then the browser zone. |
-| `refresh_interval` (alias `refresh_interval_minutes`) | no | `720` | Auto-refresh interval in minutes, from `1` to `1440`. Defaults to 12 hours; cached forecasts are reused for this interval so displaying the card again does not refetch. |
-| `forecast_days` (alias `days`) | no | `2` | Number of local calendar days for the chart/text view starting today, as a whole number from `1` to `7`. When `show_timetable` is enabled, the timetable may show additional endpoint records beyond these days. |
-| `view` | no | `graphical` | Display mode: `graphical` renders the SVG tide chart; `text` shows the next upcoming high and low tide with local date, time and height. Switching views reuses the cached forecast and does not refetch. |
-| `chart_height` | no | `164` | Total SVG chart height in CSS pixels, from `136` to `420`. Used by the graphical view. |
-| `show_heights` | no | `false` | Show the tide height in metres beside each marker. Used by the graphical view. |
-| `show_times` | no | `true` | Show local-time labels below the plot. Labels are collision-planned across staggered rows and never rotated; extreme widths drop only labels that cannot fit. Used by the graphical view. |
-| `show_timetable` | no | `false` | Show or hide the daily **Tides timetable** below the forecast in both views. It lists Date, High and Low for every tide record returned by the endpoint, not just the days displayed by the chart, highlighting today's row and the nearest tide time. While enabled, the single forecast request uses the maximum 7-day span so the table can include all available days; the chart and text summary still honour `forecast_days`. |
-| `datum` | no | `MSL` | Tidal datum: `MSL`, `LAT`, `MLLW`, `MLW`, `MHW`, `MHHW` or `HAT`. The request includes `datum` only when it is not `MSL`. |
+| Key                                                   | Required    | Default     | Description                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------- | ----------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`                                                | yes         | —           | Must be `custom:view-tide-card`.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `name`                                                | yes         | —           | Location name used in the title and chart description.                                                                                                                                                                                                                                                                                                                                                                              |
+| `latitude`                                            | yes         | —           | Latitude from `-90` to `90`.                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `longitude`                                           | yes         | —           | Longitude from `-180` to `180`.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `api_key`                                             | direct mode | —           | Stormglass API key. Required unless `proxy_url` is set. Not needed in proxy mode.                                                                                                                                                                                                                                                                                                                                                   |
+| `proxy_url`                                           | no          | —           | Backend proxy base URL. Must be HTTPS, except loopback `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Credentials and fragments are rejected/removed.                                                                                                                                                                                                                                                                    |
+| `timezone` (alias `time_zone`)                        | no          | auto        | IANA time zone such as `Pacific/Auckland`. Auto-detection uses the coordinates offline (`tz-lookup`), then Home Assistant's configured `time_zone`, then the browser zone.                                                                                                                                                                                                                                                          |
+| `refresh_interval` (alias `refresh_interval_minutes`) | no          | `720`       | Auto-refresh interval in minutes, from `1` to `1440`. Defaults to 12 hours; cached forecasts are reused for this interval so displaying the card again does not refetch.                                                                                                                                                                                                                                                            |
+| `forecast_days` (alias `days`)                        | no          | `2`         | Number of local calendar days for the chart/text view starting today, as a whole number from `1` to `7`. When `show_timetable` is enabled, the timetable may show additional endpoint records beyond these days.                                                                                                                                                                                                                    |
+| `view`                                                | no          | `graphical` | Display mode: `graphical` renders the SVG tide chart; `text` shows the next upcoming high and low tide with local date, time and height. Switching views reuses the cached forecast and does not refetch.                                                                                                                                                                                                                           |
+| `chart_height`                                        | no          | `164`       | Total SVG chart height in CSS pixels, from `136` to `420`. Used by the graphical view.                                                                                                                                                                                                                                                                                                                                              |
+| `show_heights`                                        | no          | `false`     | Show the tide height in metres beside each marker. Used by the graphical view.                                                                                                                                                                                                                                                                                                                                                      |
+| `show_times`                                          | no          | `true`      | Show local-time labels below the plot. Labels are collision-planned across staggered rows and never rotated; extreme widths drop only labels that cannot fit. Used by the graphical view.                                                                                                                                                                                                                                           |
+| `show_timetable`                                      | no          | `false`     | Show or hide the daily **Tides timetable** below the forecast in both views. It lists Date, High and Low for every tide record returned by the endpoint, not just the days displayed by the chart, highlighting today's row and the nearest tide time. While enabled, the single forecast request uses the maximum 7-day span so the table can include all available days; the chart and text summary still honour `forecast_days`. |
+| `datum`                                               | no          | `MSL`       | Tidal datum: `MSL`, `LAT`, `MLLW`, `MLW`, `MHW`, `MHHW` or `HAT`. The request includes `datum` only when it is not `MSL`.                                                                                                                                                                                                                                                                                                           |
 
 Invalid settings throw a readable configuration error from `setConfig`, and the visual editor shows inline messages while suppressing invalid `config-changed` events. Unknown keys (including future options) are left untouched.
 
@@ -174,14 +277,14 @@ Environment variables: `STORMGLASS_API_KEY` (required), `PORT` (default `8787`),
 
 Failures are classified into safe, static messages. The UI never renders raw response bodies, HTML or the API key, and no code logs the key.
 
-| Condition | Card behavior | Next automatic attempt |
-| --- | --- | --- |
-| `401` / `403` | “Stormglass API key rejected”; asks you to update `api_key`. | Normal refresh interval. |
-| `402` | “Daily API quota reached”; explains the quota resets at 00:00 UTC. | Just after the next UTC midnight (plus 5 seconds). |
-| `429` | “Too many requests”. | `Retry-After` header (seconds or HTTP date), otherwise 5 minutes. |
-| `408` / network failure / timeout | “Cannot reach Stormglass”. | Exponential backoff starting at 30 seconds, doubling up to 5 minutes and capped by `refresh_interval`. |
-| `5xx` | “Stormglass is temporarily unavailable”. | Same exponential backoff as network failures. |
-| Other `4xx`, malformed JSON/data, empty data or no in-window events | Safe error explaining the request/data issue. | Normal refresh interval. |
+| Condition                                                           | Card behavior                                                      | Next automatic attempt                                                                                 |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `401` / `403`                                                       | “Stormglass API key rejected”; asks you to update `api_key`.       | Normal refresh interval.                                                                               |
+| `402`                                                               | “Daily API quota reached”; explains the quota resets at 00:00 UTC. | Just after the next UTC midnight (plus 5 seconds).                                                     |
+| `429`                                                               | “Too many requests”.                                               | `Retry-After` header (seconds or HTTP date), otherwise 5 minutes.                                      |
+| `408` / network failure / timeout                                   | “Cannot reach Stormglass”.                                         | Exponential backoff starting at 30 seconds, doubling up to 5 minutes and capped by `refresh_interval`. |
+| `5xx`                                                               | “Stormglass is temporarily unavailable”.                           | Same exponential backoff as network failures.                                                          |
+| Other `4xx`, malformed JSON/data, empty data or no in-window events | Safe error explaining the request/data issue.                      | Normal refresh interval.                                                                               |
 
 The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the graphical chart/tooltips or text summary remain usable. The same loading, error, stale-warning and retry states apply to both views. Manual refresh/retry bypasses the reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
 

@@ -1,18 +1,17 @@
 /**
- * Stormglass tide-extremes client for View Tide.
+ * NIWA tide client for View Tide.
  *
  * Direct mode talks to the documented endpoint:
- *   GET https://api.stormglass.io/v2/tide/extremes/point
- *   Authorization: <api key>
+ *   GET https://api.niwa.co.nz/tides/data
+ *   x-apikey: <api key>
  *
- * Only documented parameters are sent: `lat`, `lng`, `start`, `end` and the
- * optional `datum`. In particular no `source` or `params` parameter is added;
- * `params` belongs to other Stormglass endpoints and is not part of the tide
- * extremes API.
+ * Only documented parameters are sent: `lat`, `long`, `startDate`,
+ * `numberOfDays` and the optional `datum` (LAT or MSL). `interval` is omitted
+ * so NIWA returns the high/low tide extremes for the requested period.
  *
  * Proxy mode calls a user-supplied backend with the same query parameters and
  * sends no API key at all. The backend is responsible for adding the key in an
- * Authorization header when it forwards the request to Stormglass.
+ * `x-apikey` header when it forwards the request to NIWA.
  *
  * The API key is never placed in a URL, an error message, an Error object, or
  * a console call.
@@ -22,7 +21,7 @@ import {
   DEFAULT_FORECAST_DAYS,
   MAX_FORECAST_DAYS,
   MIN_FORECAST_DAYS,
-  STORMGLASS_ENDPOINT,
+  NIWA_ENDPOINT,
   TIDE_DATUMS,
   type ErrorKind,
   type ForecastWindow,
@@ -44,7 +43,7 @@ export interface TideApiErrorOptions {
   retryAfterMs?: number;
 }
 
-/** Error type used for every classified Stormglass failure. */
+/** Error type used for every classified NIWA failure. */
 export class TideApiError extends Error {
   readonly kind: ErrorKind;
   readonly status?: number;
@@ -74,42 +73,81 @@ export interface FetchTideOptions {
   signal?: AbortSignal;
 }
 
-/** Stormglass expects an ISO-8601 UTC prefix; whole seconds are sufficient. */
-export function formatStormglassTime(timestampMs: number): string {
+/** Whole-second UTC ISO timestamps, retained for timestamp normalisation helpers. */
+export function formatNiwaTime(timestampMs: number): string {
   return new Date(timestampMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function windowStartDate(window: ForecastWindow): string {
+  const firstDay = window.days?.[0]?.key;
+  if (firstDay) {
+    return firstDay;
+  }
+  return new Date(window.start).toISOString().slice(0, 10);
+}
+
+function windowDayCount(window: ForecastWindow): number {
+  if (Array.isArray(window.days) && window.days.length > 0) {
+    return Math.min(31, Math.max(1, window.days.length));
+  }
+  const days = Math.round((window.end - window.start) / 86_400_000);
+  return Math.min(31, Math.max(1, days));
 }
 
 function appendForecastParams(
   url: URL,
   latitude: number,
   longitude: number,
-  start: number,
-  end: number,
-  datum?: string
+  window: ForecastWindow,
+  datum = 'LAT'
 ): URL {
   url.searchParams.set('lat', String(latitude));
-  url.searchParams.set('lng', String(longitude));
-  url.searchParams.set('start', formatStormglassTime(start));
-  url.searchParams.set('end', formatStormglassTime(end));
-  // MSL is Stormglass' default, so only add datum when it differs.
-  if (datum && datum !== 'MSL') {
+  url.searchParams.set('long', String(longitude));
+  url.searchParams.set('startDate', windowStartDate(window));
+  url.searchParams.set('numberOfDays', String(windowDayCount(window)));
+  if (datum) {
     url.searchParams.set('datum', datum);
   }
   return url;
 }
 
 /**
- * Build the direct Stormglass URL. The URL contains no credentials.
+ * Build the direct NIWA URL. The URL contains no credentials.
  */
-export function buildStormglassUrl(
+export function buildNiwaUrl(
   latitude: number,
   longitude: number,
-  start: number,
-  end: number,
-  datum = 'MSL'
+  startDateOrWindow: string | ForecastWindow,
+  numberOfDaysOrDatum?: number | string,
+  datum = 'LAT'
 ): string {
-  const url = new URL(STORMGLASS_ENDPOINT);
-  return appendForecastParams(url, latitude, longitude, start, end, datum).toString();
+  const url = new URL(NIWA_ENDPOINT);
+  if (typeof startDateOrWindow === 'object' && startDateOrWindow !== null) {
+    const windowDatum =
+      typeof numberOfDaysOrDatum === 'string' ? numberOfDaysOrDatum : datum;
+    return appendForecastParams(
+      url,
+      latitude,
+      longitude,
+      startDateOrWindow,
+      windowDatum
+    ).toString();
+  }
+  url.searchParams.set('lat', String(latitude));
+  url.searchParams.set('long', String(longitude));
+  url.searchParams.set('startDate', startDateOrWindow);
+  url.searchParams.set(
+    'numberOfDays',
+    String(
+      typeof numberOfDaysOrDatum === 'number'
+        ? numberOfDaysOrDatum
+        : Number(numberOfDaysOrDatum)
+    )
+  );
+  if (datum) {
+    url.searchParams.set('datum', datum);
+  }
+  return url.toString();
 }
 
 /**
@@ -127,16 +165,14 @@ export function buildForecastUrl(
       url,
       latitude,
       longitude,
-      window.start,
-      window.end,
+      window,
       config.datum
     ).toString();
   }
-  return buildStormglassUrl(
+  return buildNiwaUrl(
     latitude,
     longitude,
-    window.start,
-    window.end,
+    window,
     config.datum
   );
 }
@@ -182,26 +218,26 @@ export function classifyHttpStatus(
   if (status === 401 || status === 403) {
     return new TideApiError(
       'auth',
-      `Stormglass rejected the API key (HTTP ${status}).`,
+      `NIWA rejected the API key (HTTP ${status}).`,
       { status }
     );
   }
   if (status === 402) {
-    // Stormglass daily quota resets at 00:00 UTC. Retry just after that.
+    // Daily quota resets at 00:00 UTC. Retry just after that.
     const retryAfterMs = Math.max(
       1000,
       nextUtcMidnight(nowMs) + 5000 - nowMs
     );
     return new TideApiError(
       'quota',
-      'The Stormglass daily request quota has been reached (HTTP 402).',
+      'The NIWA daily request quota has been reached (HTTP 402).',
       { status, retryAfterMs }
     );
   }
   if (status === 429) {
     return new TideApiError(
       'rate_limit',
-      'Stormglass asked to slow down requests (HTTP 429).',
+      'NIWA asked to slow down requests (HTTP 429).',
       {
         status,
         retryAfterMs:
@@ -210,20 +246,20 @@ export function classifyHttpStatus(
     );
   }
   if (status === 408) {
-    return new TideApiError('network', 'The Stormglass request timed out.', {
+    return new TideApiError('network', 'The NIWA request timed out.', {
       status,
     });
   }
   if (status >= 500) {
     return new TideApiError(
       'server',
-      `Stormglass is temporarily unavailable (HTTP ${status}).`,
+      `NIWA is temporarily unavailable (HTTP ${status}).`,
       { status }
     );
   }
   return new TideApiError(
     'bad_request',
-    `Stormglass could not process the tide request (HTTP ${status}).`,
+    `NIWA could not process the tide request (HTTP ${status}).`,
     { status }
   );
 }
@@ -264,16 +300,6 @@ export function parseApiTime(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function parseTideType(value: unknown): TideType | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const normalized = value.trim().toLowerCase();
-  if (normalized === 'high') return 'high';
-  if (normalized === 'low') return 'low';
-  return null;
-}
-
 function parseMeta(rawMeta: unknown): TideApiMeta {
   if (!isRecord(rawMeta)) {
     return {};
@@ -282,104 +308,156 @@ function parseMeta(rawMeta: unknown): TideApiMeta {
   if (typeof rawMeta.datum === 'string' && rawMeta.datum.trim()) {
     meta.datum = rawMeta.datum.trim();
   }
-  if (
-    typeof rawMeta.dailyQuota === 'number' &&
-    Number.isFinite(rawMeta.dailyQuota)
-  ) {
-    meta.dailyQuota = rawMeta.dailyQuota;
+  if (typeof rawMeta.height === 'string' && rawMeta.height.trim()) {
+    meta.height = rawMeta.height.trim();
+  }
+  if (typeof rawMeta.start === 'string' && rawMeta.start.trim()) {
+    meta.start = rawMeta.start.trim();
   }
   if (
-    typeof rawMeta.requestCount === 'number' &&
-    Number.isFinite(rawMeta.requestCount)
+    typeof rawMeta.latitude === 'number' &&
+    Number.isFinite(rawMeta.latitude)
   ) {
-    meta.requestCount = rawMeta.requestCount;
+    meta.latitude = rawMeta.latitude;
   }
-  const station = rawMeta.station;
-  if (isRecord(station)) {
-    if (typeof station.name === 'string' && station.name.trim()) {
-      meta.stationName = station.name.trim();
-    }
-    if (typeof station.source === 'string' && station.source.trim()) {
-      meta.stationSource = station.source.trim();
-    }
-    if (typeof station.distance === 'number' && Number.isFinite(station.distance)) {
-      meta.stationDistanceKm = station.distance;
-    }
+  if (
+    typeof rawMeta.longitude === 'number' &&
+    Number.isFinite(rawMeta.longitude)
+  ) {
+    meta.longitude = rawMeta.longitude;
+  }
+  if (typeof rawMeta.days === 'number' && Number.isFinite(rawMeta.days)) {
+    meta.days = rawMeta.days;
+  }
+  if (
+    typeof rawMeta.interval === 'number' &&
+    Number.isFinite(rawMeta.interval)
+  ) {
+    meta.interval = rawMeta.interval;
   }
   return meta;
 }
 
+interface ParsedPoint {
+  time: number;
+  height: number;
+}
+
 /**
- * Validate and normalize a Stormglass tide-extremes response.
+ * NIWA returns alternating high/low extreme values without a type field, so
+ * each extreme is classified by comparing it with its chronological neighbours.
+ */
+function inferTideTypes(points: ParsedPoint[]): TideEvent[] {
+  const events: Array<{ time: number; height: number; type: TideType | null }> =
+    points.map((point, index) => {
+    const prev = index > 0 ? points[index - 1].height : null;
+    const next = index < points.length - 1 ? points[index + 1].height : null;
+    let type: TideType | null = null;
+    if (prev !== null && next !== null) {
+      if (point.height >= prev && point.height >= next) {
+        type = 'high';
+      } else if (point.height <= prev && point.height <= next) {
+        type = 'low';
+      }
+    } else if (prev === null && next !== null) {
+      if (point.height > next) {
+        type = 'high';
+      } else if (point.height < next) {
+        type = 'low';
+      }
+    } else if (next === null && prev !== null) {
+      if (point.height > prev) {
+        type = 'high';
+      } else if (point.height < prev) {
+        type = 'low';
+      }
+    }
+      return { time: point.time, height: point.height, type };
+    });
+
+  for (let index = 0; index < events.length; index += 1) {
+    if (events[index].type !== null) {
+      continue;
+    }
+    const previous = index > 0 ? events[index - 1].type : null;
+    if (previous === 'high') {
+      events[index].type = 'low';
+    } else if (previous === 'low') {
+      events[index].type = 'high';
+    } else {
+      events[index].type = 'high';
+    }
+  }
+  return events.map((event) => ({
+    time: event.time,
+    height: event.height,
+    type: event.type ?? 'high',
+  }));
+}
+
+/**
+ * Validate and normalize a NIWA tide response.
  *
- * - A missing/non-array `data` field, or a non-empty `data` array with no
+ * - A missing/non-array `values` field, or a non-empty `values` array with no
  *   usable entries, is `malformed`.
- * - An empty `data` array (or otherwise no usable events) is `empty` when the
- *   array itself is empty, and `malformed` when every supplied record is bad.
+ * - An empty `values` array is `empty`.
  * - Individually malformed records in an otherwise usable response are skipped
  *   and counted in `skipped`.
- * - Events are sorted chronologically and exact duplicates are removed.
+ * - Events are sorted chronologically and exact duplicate timestamps are removed.
  */
 export function parseTideResponse(payload: unknown): TideApiData {
-  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+  if (!isRecord(payload) || !Array.isArray(payload.values)) {
     throw new TideApiError(
       'malformed',
-      'Stormglass returned data in an unexpected format.'
+      'NIWA returned data in an unexpected format.'
     );
   }
-  const rawData = payload.data;
-  if (rawData.length === 0) {
+  const rawValues = payload.values;
+  if (rawValues.length === 0) {
     throw new TideApiError(
       'empty',
-      'Stormglass returned no tide extremes for this period.'
+      'NIWA returned no tide extremes for this period.'
     );
   }
 
-  const events: TideEvent[] = [];
-  const seen = new Set<string>();
+  const points: ParsedPoint[] = [];
+  const seen = new Set<number>();
   let skipped = 0;
 
-  for (const entry of rawData) {
+  for (const entry of rawValues) {
     if (!isRecord(entry)) {
       skipped += 1;
       continue;
     }
     const time = parseApiTime(entry.time);
     const height =
-      typeof entry.height === 'number'
-        ? entry.height
-        : typeof entry.height === 'string' && entry.height.trim() !== ''
-          ? Number(entry.height)
+      typeof entry.value === 'number'
+        ? entry.value
+        : typeof entry.value === 'string' && entry.value.trim() !== ''
+          ? Number(entry.value)
           : NaN;
-    const type = parseTideType(entry.type);
-    if (
-      time === null ||
-      !Number.isFinite(time) ||
-      !Number.isFinite(height) ||
-      type === null
-    ) {
+    if (time === null || !Number.isFinite(time) || !Number.isFinite(height)) {
       skipped += 1;
       continue;
     }
-    const duplicateKey = `${time}|${type}`;
-    if (seen.has(duplicateKey)) {
+    if (seen.has(time)) {
       continue;
     }
-    seen.add(duplicateKey);
-    events.push({ time, height, type });
+    seen.add(time);
+    points.push({ time, height });
   }
 
-  if (events.length === 0) {
+  if (points.length === 0) {
     throw new TideApiError(
       'malformed',
-      'Stormglass returned tide entries, but none were usable.'
+      'NIWA returned tide entries, but none were usable.'
     );
   }
 
-  events.sort((a, b) => a.time - b.time || a.type.localeCompare(b.type));
+  points.sort((a, b) => a.time - b.time);
   return {
-    events,
-    meta: parseMeta(payload.meta),
+    events: inferTideTypes(points),
+    meta: parseMeta(payload.metadata),
     skipped,
   };
 }
@@ -389,8 +467,8 @@ function buildHeaders(config: ResolvedConfig): Record<string, string> {
     Accept: 'application/json',
   };
   if (!config.proxyUrl) {
-    // The only place the key is ever used: an Authorization request header.
-    headers.Authorization = config.apiKey;
+    // The only place the key is ever used: an x-apikey request header.
+    headers['x-apikey'] = config.apiKey;
   }
   return headers;
 }
@@ -493,7 +571,7 @@ export async function fetchTideForecast(
   } catch {
     throw new TideApiError(
       'malformed',
-      'Stormglass returned a response that was not valid JSON.'
+      'NIWA returned a response that was not valid JSON.'
     );
   }
 
@@ -520,9 +598,9 @@ export function describeTideError(
       case 'auth':
         return {
           kind: 'auth',
-          title: 'Stormglass API key rejected',
+          title: 'NIWA API key rejected',
           message:
-            'Stormglass did not accept the API key. Update api_key in the card configuration, then try again.',
+            'NIWA did not accept the API key. Update api_key in the card configuration, then try again.',
           retryable: true,
         };
       case 'quota':
@@ -530,7 +608,7 @@ export function describeTideError(
           kind: 'quota',
           title: 'Daily API quota reached',
           message:
-            'The Stormglass daily request quota has been used up. The quota resets at 00:00 UTC.',
+            'The NIWA daily request quota has been used up. The quota resets at 00:00 UTC.',
           retryable: true,
           retryAfterMs:
             error.retryAfterMs ??
@@ -540,7 +618,7 @@ export function describeTideError(
         return {
           kind: 'rate_limit',
           title: 'Too many requests',
-          message: 'Stormglass asked the card to slow down.',
+          message: 'NIWA asked the card to slow down.',
           retryable: true,
           retryAfterMs: error.retryAfterMs ?? RATE_LIMIT_FALLBACK_MS,
         };
@@ -549,20 +627,20 @@ export function describeTideError(
           kind: 'bad_request',
           title: 'Forecast request rejected',
           message:
-            'Stormglass could not process this forecast request. Check latitude, longitude, datum, and time zone.',
+            'NIWA could not process this forecast request. Check latitude, longitude, datum, and time zone.',
           retryable: true,
         };
       case 'server':
         return {
           kind: 'server',
-          title: 'Stormglass is temporarily unavailable',
+          title: 'NIWA is temporarily unavailable',
           message: 'The tide service returned a server error.',
           retryable: true,
         };
       case 'network':
         return {
           kind: 'network',
-          title: 'Cannot reach Stormglass',
+          title: 'Cannot reach NIWA',
           message:
             'The tide service could not be reached. Check the internet connection or proxy_url.',
           retryable: true,
@@ -572,14 +650,14 @@ export function describeTideError(
           kind: 'malformed',
           title: 'Unexpected tide data',
           message:
-            'Stormglass returned tide data that the card could not read.',
+            'NIWA returned tide data that the card could not read.',
           retryable: true,
         };
       case 'empty':
         return {
           kind: 'empty',
           title: 'No tide events returned',
-          message: `Stormglass returned no high or low tides for this ${safeForecastDays}-day period.`,
+          message: `NIWA returned no high or low tides for this ${safeForecastDays}-day period.`,
           retryable: true,
         };
       case 'aborted':

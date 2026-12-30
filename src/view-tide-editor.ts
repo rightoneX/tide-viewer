@@ -96,7 +96,7 @@ function readEditorValues(config: Record<string, unknown>): EditorValues {
       chartHeight === undefined || chartHeight === null || chartHeight === ''
         ? String(DEFAULT_CHART_HEIGHT)
         : stringValue(chartHeight),
-    datum: datumRaw || 'MSL',
+    datum: datumRaw || 'LAT',
     showHeights: booleanValue(config.show_heights, false),
     showTimes: booleanValue(config.show_times, true),
     showTimetable: booleanValue(
@@ -505,7 +505,7 @@ export class ViewTideEditor extends HTMLElement {
     this._root.innerHTML = `
       <style>${EDITOR_STYLES}</style>
       <form class="vt-form" novalidate autocomplete="off">
-        <p class="vt-form-intro">Stormglass tide forecast. Required fields are marked; optional settings fall back to sensible defaults.</p>
+        <p class="vt-form-intro">NIWA tide forecast. Required fields are marked; optional settings fall back to sensible defaults.</p>
         <div class="vt-grid">
           <label class="vt-field vt-field--wide">
             <span class="vt-label">Name</span>
@@ -528,7 +528,7 @@ export class ViewTideEditor extends HTMLElement {
           <div class="vt-field vt-field--wide">
             <label class="vt-label" for="vt-api-key">API key <span class="vt-optional">(direct mode)</span></label>
             <div class="vt-input-group">
-              <input class="vt-input" id="vt-api-key" type="password" name="api_key" value="${escapeHtml(values.apiKey)}" placeholder="Stormglass API key" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="vt-err-api_key vt-api-key-help" />
+              <input class="vt-input" id="vt-api-key" type="password" name="api_key" value="${escapeHtml(values.apiKey)}" placeholder="NIWA API key" autocomplete="new-password" autocapitalize="off" spellcheck="false" aria-describedby="vt-err-api_key vt-api-key-help" />
               <button class="vt-eye" type="button" data-action="toggle-api-key" aria-label="Show API key">Show</button>
             </div>
             <span class="vt-help vt-help--warn" id="vt-api-key-help">In direct mode the API key is sent from every browser that can open this dashboard. Use proxy_url with a backend to keep the key private.</span>
@@ -537,8 +537,8 @@ export class ViewTideEditor extends HTMLElement {
 
           <label class="vt-field vt-field--wide">
             <span class="vt-label">Proxy URL <span class="vt-optional">(optional, recommended for shared dashboards)</span></span>
-            <input class="vt-input" type="text" name="proxy_url" value="${escapeHtml(values.proxyUrl)}" placeholder="https://tides.example.com/stormglass" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" aria-describedby="vt-err-proxy_url vt-proxy-help" />
-            <span class="vt-help" id="vt-proxy-help">When set, requests go to this backend instead of Stormglass and no API key is sent from the browser. The backend adds the key. Leave the API key blank in proxy mode.</span>
+            <input class="vt-input" type="text" name="proxy_url" value="${escapeHtml(values.proxyUrl)}" placeholder="https://tides.example.com/niwa" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" aria-describedby="vt-err-proxy_url vt-proxy-help" />
+            <span class="vt-help" id="vt-proxy-help">When set, requests go to this backend instead of NIWA and no API key is sent from the browser. The backend adds the key. Leave the API key blank in proxy mode.</span>
             <span class="vt-error" id="vt-err-proxy_url" data-error-for="proxy_url" role="alert"></span>
           </label>
 
@@ -584,7 +584,7 @@ export class ViewTideEditor extends HTMLElement {
             <select class="vt-input" name="datum" aria-describedby="vt-err-datum">
               ${datumOptions}
             </select>
-            <span class="vt-help">Vertical reference level requested from Stormglass. MSL is the service default; changing it changes the height values.</span>
+            <span class="vt-help">Vertical reference level requested from NIWA. LAT is the service default; changing it changes the height values.</span>
             <span class="vt-error" id="vt-err-datum" data-error-for="datum" role="alert"></span>
           </label>
 
@@ -688,7 +688,7 @@ export class ViewTideEditor extends HTMLElement {
     draft.forecast_days = parseNumericInput(text('forecast_days'));
     draft.view = text('view').trim().toLowerCase() || DEFAULT_VIEW;
     draft.chart_height = parseNumericInput(text('chart_height'));
-    draft.datum = text('datum') || 'MSL';
+    draft.datum = text('datum') || 'LAT';
     draft.show_heights = checked('show_heights');
     draft.show_times = checked('show_times');
     draft.show_timetable = checked('show_timetable');

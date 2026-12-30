@@ -358,6 +358,10 @@ test('escaping, redaction and hashing helpers', () => {
     redactSecret('header Authorization=Bearer abc', 'Bearer abc'),
     'header Authorization: [redacted]'
   );
+  assert.equal(
+    redactSecret('request failed: x-apikey: niwa-secret-key-123', 'niwa-secret-key-123'),
+    'request failed: x-apikey: [redacted]'
+  );
   assert.equal(redactSecret('nothing to redact'), 'nothing to redact');
 
   const h1 = hashString('hello');

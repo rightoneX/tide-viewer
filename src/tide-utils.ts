@@ -1,11 +1,11 @@
 /**
  * Time zone, calendar and formatting helpers for View Tide.
  *
- * Stormglass works entirely in UTC. The card requests the configured number of
- * local calendar days of the selected coastal location (converted to UTC
- * instants) and formats every timestamp in that location's IANA time zone. All
- * calendar arithmetic here is DST-aware and never relies on the browser's local
- * time zone.
+ * NIWA timestamps are UTC. The card requests the configured number of local
+ * calendar days of the selected coastal location (converted to UTC instants)
+ * and formats every timestamp in that location's IANA time zone. All calendar
+ * arithmetic here is DST-aware and never relies on the browser's local time
+ * zone.
  */
 
 import tzlookup from 'tz-lookup';
@@ -310,7 +310,7 @@ export function getNextLocalMidnight(timestamp: number, timezone: string): numbe
   return localMidnightTimestamp(next.year, next.month, next.day, timezone);
 }
 
-/** Next 00:00 UTC strictly after `timestamp` (Stormglass quota reset). */
+/** Next 00:00 UTC strictly after `timestamp` (daily quota reset). */
 export function nextUtcMidnight(timestamp: number): number {
   const date = new Date(timestamp);
   return Date.UTC(
@@ -601,7 +601,9 @@ export function redactSecret(text: string, secret?: string | null): string {
   if (secret && secret.length > 0) {
     output = output.split(secret).join('[redacted]');
   }
-  return output.replace(/Authorization\s*[:=]\s*\S+/gi, 'Authorization: [redacted]');
+  return output
+    .replace(/Authorization\s*[:=]\s*\S+/gi, 'Authorization: [redacted]')
+    .replace(/x-apikey\s*[:=]\s*\S+/gi, 'x-apikey: [redacted]');
 }
 
 /** Small, non-cryptographic 64-bit-ish hash for in-memory request signatures. */

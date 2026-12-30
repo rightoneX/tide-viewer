@@ -1,6 +1,6 @@
 # Tide Viewer
 
-A native Home Assistant custom Lovelace card that shows a configurable multi-day Stormglass tide forecast (two days by default). It can render a responsive SVG chart with high and low tide markers, real elapsed-time spacing and hover/tap/keyboard tooltips, or a compact text summary of the next high and low tides. It includes a visual configuration editor and light/dark Home Assistant theming.
+A native Home Assistant custom Lovelace card that shows a configurable multi-day NIWA tide forecast (two days by default). It can render a responsive SVG chart with high and low tide markers, real elapsed-time spacing and hover/tap/keyboard tooltips, or a compact text summary of the next high and low tides. It includes a visual configuration editor and light/dark Home Assistant theming.
 
 The card is a dependency-light TypeScript custom element built into a single IIFE bundle (`dist/view-tide-card.js`) with no runtime CDN or framework requirement.
 
@@ -17,24 +17,23 @@ The card is a dependency-light TypeScript custom element built into a single IIF
 - **Accessible interaction** — markers are focusable with `Enter`/`Space` to pin, arrow keys plus `Home`/`End` to move, and `Escape` to dismiss. A screen-reader event list mirrors the chart.
 - **Resilient fetching** — concurrent identical cards share one request, cached forecasts are reused for the configured refresh interval (default 12 hours) so re-displaying or remounting the card does not trigger a new request, overlapping requests are prevented, and the last successful forecast stays visible with a warning when a refresh fails.
 - **Visual editor** — card-picker registration, inline validation, API-key show/hide and an automatic time-zone hint. Unknown configuration keys are preserved.
-- **Optional server-side proxy** — keep the Stormglass key off the browser with a small backend contract and included reference proxy.
+- **Optional server-side proxy** — keep the NIWA key off the browser with a small backend contract and included reference proxy.
 
 ## Requirements
 
 - Home Assistant 2024.6.0 or newer (as declared in `hacs.json`).
-- A [Stormglass](https://stormglass.io/) API key for direct mode, **or** a compatible backend proxy.
+- A [NIWA](https://developer.niwa.co.nz/) Tide API key for direct mode, **or** a compatible backend proxy.
 - Coordinates for the location to forecast.
 
-## Setup guide: Stormglass account to Home Assistant
+## Setup guide: NIWA account to Home Assistant
 
-Follow these steps to go from a new Stormglass account to a working View Tide card (badge) on a Home Assistant dashboard.
+Follow these steps to go from a new NIWA account to a working View Tide card (badge) on a Home Assistant dashboard.
 
-### 1. Create a Stormglass account and get an API key
+### 1. Create a NIWA account and get an API key
 
-1. Open [stormglass.io](https://stormglass.io/) and choose **Sign up** / **Get API key**.
-2. Create an account, verify your email address if prompted, and sign in to the [Stormglass dashboard](https://dashboard.stormglass.io/).
-3. Find the **API key** (or **API Keys**) section in the dashboard and copy your key. Keep it somewhere private — treat it like a password. Do not commit it to Git or paste it into public screenshots.
-4. Check your Stormglass plan's daily request quota. The free plan has a limited daily quota that resets at `00:00 UTC`. View Tide makes a single request per refresh and reuses its cached forecast for `refresh_interval` (720 minutes / 12 hours by default), so normal use is about two requests per day per unique card configuration.
+1. Open the [NIWA developer portal](https://developer.niwa.co.nz/), sign in or create an account, and subscribe to the **Tide API**.
+2. Find the **API key** (or **API Keys**) section for the Tide API and copy your key. Keep it somewhere private — treat it like a password. Do not commit it to Git or paste it into public screenshots.
+3. Check your NIWA plan's request quota and usage terms. View Tide makes a single request per refresh and reuses its cached forecast for `refresh_interval` (720 minutes / 12 hours by default), so normal use is about two requests per day per unique card configuration.
 
 You need this key for direct mode. If you want to avoid putting the key in the browser (recommended for shared dashboards), you can configure the included [proxy](#proxy-mode-recommended-for-shared-dashboards) later and omit `api_key` from the card.
 
@@ -105,13 +104,13 @@ The recommended direct-mode setup is to keep the key in Home Assistant's secrets
 2. Add a line for the key you copied in step 1:
 
    ```yaml
-   stormglass_api_key: YOUR_STORMGLASS_API_KEY
+   niwa_api_key: YOUR_NIWA_API_KEY
    ```
 
 3. Save the file and restart Home Assistant so the new `!secret` value is loaded.
-4. Reference the secret as `api_key: !secret stormglass_api_key` in the card's YAML configuration.
+4. Reference the secret as `api_key: !secret niwa_api_key` in the card's YAML configuration.
 
-You can also paste the API key directly into the **API key** field in the visual editor or into `api_key:` in the card YAML. In direct mode the key is sent from the browser; anyone who can view the dashboard configuration or browser traffic may be able to read it. Use a restricted/separate key for Home Assistant, or use [proxy mode](#proxy-mode-recommended-for-shared-dashboards) to keep the key on a server.
+You can also paste the API key directly into the **API key** field in the visual editor or into `api_key:` in the card YAML. In direct mode the key is sent from the browser; anyone who can view the dashboard configuration or browser traffic may be able to read it. Use a dedicated/separate key for Home Assistant, or use [proxy mode](#proxy-mode-recommended-for-shared-dashboards) to keep the key on a server.
 
 ### 5. Add the View Tide card to your dashboard
 
@@ -121,7 +120,7 @@ You can also paste the API key directly into the **API key** field in the visual
 4. Fill in the card details:
    - **Name**: e.g. `Auckland`
    - **Latitude** and **Longitude**: decimal degrees, e.g. `-36.8485` and `174.7635`
-   - **API key**: paste the key (or edit the card as YAML and use `api_key: !secret stormglass_api_key`)
+   - **API key**: paste the key (or edit the card as YAML and use `api_key: !secret niwa_api_key`)
    - Optional settings: `forecast_days`, `view: text`, `show_timetable: true`, `refresh_interval` (default `720`), `datum`, etc.
 5. Choose **Save**, then **Done** to exit dashboard editing.
 
@@ -132,7 +131,7 @@ type: custom:view-tide-card
 name: Auckland
 latitude: -36.8485
 longitude: 174.7635
-api_key: !secret stormglass_api_key
+api_key: !secret niwa_api_key
 forecast_days: 2
 show_timetable: true
 ```
@@ -142,9 +141,9 @@ The card should load its tide chart/timetable immediately. The visual editor als
 ### 6. Verify and troubleshoot
 
 - **Card not in the Add card picker:** verify the resource URL and type, then hard-refresh the browser. Check that `/config/www/community/view-tide-card/view-tide-card.js` exists and is readable.
-- **“Stormglass API key rejected”:** recopy the key from the Stormglass dashboard, check for surrounding spaces, and ensure `secrets.yaml` uses the exact same name referenced by `!secret`. Restart Home Assistant after changing `secrets.yaml`.
-- **“Cannot reach Stormglass”:** check Home Assistant's internet connection and any proxy/DNS/firewall rules. In proxy mode, check `proxy_url`, CORS (`ALLOWED_ORIGIN`) and that the proxy is running.
-- **“Daily API quota reached”:** the Stormglass daily quota is exhausted; wait until after `00:00 UTC` for it to reset. Cached forecasts and the default 720-minute refresh interval reduce quota use.
+- **“NIWA API key rejected”:** recopy the key from the NIWA developer portal, check for surrounding spaces, and ensure `secrets.yaml` uses the exact same name referenced by `!secret`. Check that the key is subscribed to the Tide API. Restart Home Assistant after changing `secrets.yaml`.
+- **“Cannot reach NIWA”:** check Home Assistant's internet connection and any proxy/DNS/firewall rules. In proxy mode, check `proxy_url`, CORS (`ALLOWED_ORIGIN`) and that the proxy is running.
+- **“Daily API quota reached”:** the NIWA daily quota is exhausted; wait until after `00:00 UTC` for it to reset. Cached forecasts and the default 720-minute refresh interval reduce quota use.
 - **Card data looks stale:** the card intentionally reuses its forecast for `refresh_interval` (12 hours by default). Use the refresh button in the card header for a manual refresh, or lower `refresh_interval`.
 - **After updating the JS file:** hard-refresh the browser to bypass cached module assets.
 
@@ -157,7 +156,7 @@ type: custom:view-tide-card
 name: Auckland
 latitude: -36.8485
 longitude: 174.7635
-api_key: !secret stormglass_api_key
+api_key: !secret niwa_api_key
 refresh_interval: 720
 forecast_days: 2
 view: graphical
@@ -165,7 +164,7 @@ chart_height: 164
 show_heights: false
 show_times: true
 show_timetable: false
-datum: MSL
+datum: LAT
 ```
 
 `!secret` works because Home Assistant resolves it before passing the config to the card. The card title is `<name> <N> Day Tides`, where `<N>` is the chosen `forecast_days` value (default `2`).
@@ -178,7 +177,7 @@ datum: MSL
 | `name`                                                | yes         | —           | Location name used in the title and chart description.                                                                                                                                                                                                                                                                                                                                                                              |
 | `latitude`                                            | yes         | —           | Latitude from `-90` to `90`.                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `longitude`                                           | yes         | —           | Longitude from `-180` to `180`.                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `api_key`                                             | direct mode | —           | Stormglass API key. Required unless `proxy_url` is set. Not needed in proxy mode.                                                                                                                                                                                                                                                                                                                                                   |
+| `api_key`                                             | direct mode | —           | NIWA API key. Required unless `proxy_url` is set. Not needed in proxy mode.                                                                                                                                                                                                                                                                                                                                                   |
 | `proxy_url`                                           | no          | —           | Backend proxy base URL. Must be HTTPS, except loopback `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Credentials and fragments are rejected/removed.                                                                                                                                                                                                                                                                    |
 | `timezone` (alias `time_zone`)                        | no          | auto        | IANA time zone such as `Pacific/Auckland`. Auto-detection uses the coordinates offline (`tz-lookup`), then Home Assistant's configured `time_zone`, then the browser zone.                                                                                                                                                                                                                                                          |
 | `refresh_interval` (alias `refresh_interval_minutes`) | no          | `720`       | Auto-refresh interval in minutes, from `1` to `1440`. Defaults to 12 hours; cached forecasts are reused for this interval so displaying the card again does not refetch.                                                                                                                                                                                                                                                            |
@@ -188,21 +187,21 @@ datum: MSL
 | `show_heights`                                        | no          | `false`     | Show the tide height in metres beside each marker. Used by the graphical view.                                                                                                                                                                                                                                                                                                                                                      |
 | `show_times`                                          | no          | `true`      | Show local-time labels below the plot. Labels are collision-planned across staggered rows and never rotated; extreme widths drop only labels that cannot fit. Used by the graphical view.                                                                                                                                                                                                                                           |
 | `show_timetable`                                      | no          | `false`     | Show or hide the daily **Tides timetable** below the forecast in both views. It lists Date, High and Low for every tide record returned by the endpoint, not just the days displayed by the chart, highlighting today's row and the nearest tide time. While enabled, the single forecast request uses the maximum 7-day span so the table can include all available days; the chart and text summary still honour `forecast_days`. |
-| `datum`                                               | no          | `MSL`       | Tidal datum: `MSL`, `LAT`, `MLLW`, `MLW`, `MHW`, `MHHW` or `HAT`. The request includes `datum` only when it is not `MSL`.                                                                                                                                                                                                                                                                                                           |
+| `datum`                                               | no          | `LAT`       | Tidal datum supported by the NIWA Tide API: `LAT` (Lowest Astronomical Tide) or `MSL` (Mean Sea Level). The request always includes the configured `datum`.                                                                                                                                                                                                                                                                         |
 
 Invalid settings throw a readable configuration error from `setConfig`, and the visual editor shows inline messages while suppressing invalid `config-changed` events. Unknown keys (including future options) are left untouched.
 
 ## Forecast window and time handling
 
-The display window starts at local midnight of the current calendar day and ends exclusively at local midnight after the configured `forecast_days` (default `2`). When `show_timetable` is enabled, the single upstream request is widened to the maximum supported 7-day range so the timetable can list all available endpoint records, while the chart and text view still render only the configured `forecast_days`. Each local midnight is resolved through `Intl.DateTimeFormat` in the selected IANA zone, so the UTC `start`/`end` timestamps stay correct on DST transition days. Changing `forecast_days` updates the request window (unless covered by the wider timetable request), chart headings/markers, title, loading/error copy and chart description.
+The display window starts at local midnight of the current calendar day and covers the configured `forecast_days` (default `2`) local calendar days. When `show_timetable` is enabled, the single upstream request is widened to the maximum 7-day range so the timetable can list all available endpoint records, while the chart and text view still render only the configured `forecast_days`. The card converts the local start date to NIWA's `startDate=YYYY-MM-DD` and `numberOfDays` parameters; timestamps remain UTC and are formatted in the selected IANA zone, so DST transitions are handled correctly. Changing `forecast_days` updates the request window (unless covered by the wider timetable request), chart headings/markers, title, loading/error copy and chart description.
 
-Stormglass events outside that window are filtered out. A response with valid JSON but no events inside the window is treated as empty rather than drawn as a blank chart. The curve may use synthetic edge anchors to extend smoothly to the plot edges; anchors are not markers and have no tooltips.
+NIWA events outside that window are filtered out. A response with valid JSON but no events inside the window is treated as empty rather than drawn as a blank chart. NIWA returns `values` as `{time, value}` pairs without a high/low field, so the card infers each event's type from its chronological neighbours (alternating high and low extremes). The curve may use synthetic edge anchors to extend smoothly to the plot edges; anchors are not markers and have no tooltips.
 
 The `view` option changes only presentation. Both views use the same forecast request and window. The `text` view shows the first high tide and first low tide at or after the current time inside the forecast window, so earlier tides from today are not reported as “next”. Each row shows the formatted local date, time and height, or an explanatory empty-state message if that tide type has no upcoming event in the window. Times and dates follow the same resolved time zone, locale and 12/24-hour preference as the chart.
 
 When `show_timetable` is enabled, the card adds a **Tides timetable** below either view. While the chart and text summary are limited to the configured `forecast_days`, the timetable lists every tide record returned by the endpoint response, grouped into local calendar days with one row per day and columns for Date, High and Low. Events returned before or after the chart window are included, and any day between the first and last returned event is shown even if that day has no tide of one type. Each tide cell lists every event time and height for that day (or an em dash when that type has no event).
 
-Because Stormglass only returns events inside the requested `start`/`end` range, enabling `show_timetable` widens that single forecast request to the maximum supported 7-day window while the chart/text view trims back to `forecast_days`. The timetable is built from the same response — never a second request — and the chart, text summary and timetable all share the same cached forecast. Today's row is highlighted and labelled **Today** with the current local time, and the single tide event nearest the current time is highlighted with `aria-current="time"`. Disabling the timetable removes the table immediately and reuses the already-fetched forecast.
+Because NIWA returns extremes for the requested `startDate`/`numberOfDays` range, enabling `show_timetable` widens that single forecast request to the maximum supported 7-day window while the chart/text view trims back to `forecast_days`. The timetable is built from the same response — never a second request — and the chart, text summary and timetable all share the same cached forecast. Today's row is highlighted and labelled **Today** with the current local time, and the single tide event nearest the current time is highlighted with `aria-current="time"`. Disabling the timetable removes the table immediately and reuses the already-fetched forecast.
 
 A timer fires at local midnight (with a 1.5 second grace period) to roll the window forward. If the local date changes while a request is in flight, the result is shown and the new window is requested immediately.
 
@@ -218,47 +217,47 @@ These interactions apply to the default `graphical` view; the `text` view is a s
 - Tooltip content shows `HIGH TIDE` or `LOW TIDE`, the formatted local time and `Height: 1.42 m`.
 - Axis height labels use the configured datum's metres; high/low markers and the header refresh button are separate interactive controls.
 
-## Stormglass request and API-key exposure
+## NIWA request and API-key exposure
 
 ### Direct mode (default)
 
 The card sends a single request to the documented endpoint:
 
 ```text
-GET https://api.stormglass.io/v2/tide/extremes/point
-Authorization: <api_key>
+GET https://api.niwa.co.nz/tides/data
+x-apikey: <api_key>
 Accept: application/json
 ```
 
-Query parameters are limited to the documented tide-extremes parameters: `lat`, `lng`, `start`, `end` and, when not `MSL`, `datum`. The request uses `credentials: "omit"`, `cache: "no-store"` and a 20 second timeout. `source` and `params` are intentionally not sent: they are not documented parameters for this endpoint.
+Query parameters are limited to the documented NIWA parameters: `lat`, `long`, `startDate` (`YYYY-MM-DD`), `numberOfDays` (1–31; the card sends 1–7) and `datum` (`LAT` or `MSL`, default `LAT`). `interval` is omitted so NIWA returns high/low extremes. Every request uses `credentials: "omit"`, `cache: "no-store"` and a 20 second timeout, and the key is sent only in the `x-apikey` header — never in the URL.
 
-**Important security note:** in direct mode the API key is part of the browser-side card configuration. Anyone who can view or edit the dashboard, inspect the browser's network traffic, or access the browser profile/storage may be able to read it. The card never puts the key in a URL, console output, error message or DOM text, and it never echoes raw Stormglass response bodies, but those measures cannot hide a key that the browser must send. Use a restricted Stormglass key for a trusted dashboard, or use proxy mode on shared systems.
+**Important security note:** in direct mode the API key is part of the browser-side card configuration. Anyone who can view or edit the dashboard, inspect the browser's network traffic, or access the browser profile/storage may be able to read it. The card never puts the key in a URL, console output, error message or DOM text, and it never echoes raw NIWA response bodies, but those measures cannot hide a key that the browser must send. Use a dedicated key for a trusted dashboard, or use proxy mode on shared systems.
 
 ### Proxy mode (recommended for shared dashboards)
 
-Set `proxy_url` to a backend you control and omit `api_key` (or leave it empty). The browser then sends only the query parameters to your proxy and includes **no API key and no `Authorization` header**. The proxy validates the request, adds `Authorization: <api_key>` server-side and forwards it to Stormglass.
+Set `proxy_url` to a backend you control and omit `api_key` (or leave it empty). The browser then sends only the query parameters to your proxy and includes **no API key and no `x-apikey` header**. The proxy validates the request, adds `x-apikey: <api_key>` server-side and forwards it to NIWA.
 
 Browser request shape:
 
 ```text
-GET <proxy_url>?lat=-36.8485&lng=174.7635&start=2026-12-27T11:00:00Z&end=2026-12-29T11:00:00Z
+GET <proxy_url>?lat=-36.8485&long=174.7635&startDate=2026-12-28&numberOfDays=2&datum=LAT
 Accept: application/json
 ```
 
 Expected backend contract:
 
 1. Accept `GET` (and respond to `OPTIONS` preflights). Use HTTPS, with CORS allowing only your Home Assistant origin. The card rejects embedded credentials in `proxy_url` and strips any fragment before storing it.
-2. Validate `lat` (`-90..90`), `lng` (`-180..180`), ISO-8601 `start`/`end` with `start < end`, and optional `datum`. Ignore any other query keys.
-3. Call `https://api.stormglass.io/v2/tide/extremes/point` with the same validated query and `Authorization: <api key>` plus `Accept: application/json`. Do not log URLs with secrets or upstream bodies.
+2. Validate `lat` (`-90..90`), `long` (`-180..180`), `startDate` (`YYYY-MM-DD`), `numberOfDays` (integer 1–31) and optional `datum` (`LAT` or `MSL`). Ignore any other query keys.
+3. Call `https://api.niwa.co.nz/tides/data` with the same validated query and `x-apikey: <api key>` plus `Accept: application/json`. Do not log URLs with secrets or upstream bodies.
 4. Relay successful JSON unchanged with `Cache-Control: no-store`. Preserve `402` and `429` (including a numeric `Retry-After` header on `429`) so the card can schedule retries correctly. Map other failures to safe JSON error responses without upstream bodies, stack traces or keys.
 
 A small reference implementation using only Node.js 20+ built-ins is included:
 
 ```bash
-STORMGLASS_API_KEY=your-key \
+NIWA_API_KEY=your-key \
 ALLOWED_ORIGIN=https://ha.example.com \
 PORT=8787 HOST=127.0.0.1 \
-node proxy/stormglass-proxy.js
+node proxy/niwa-proxy.js
 ```
 
 Config for a same-host / reverse-proxied HTTPS deployment:
@@ -268,10 +267,10 @@ type: custom:view-tide-card
 name: Auckland
 latitude: -36.8485
 longitude: 174.7635
-proxy_url: https://tides-proxy.example.com/stormglass
+proxy_url: https://tides-proxy.example.com/niwa
 ```
 
-Environment variables: `STORMGLASS_API_KEY` (required), `PORT` (default `8787`), `HOST` (default `127.0.0.1`), `ALLOWED_ORIGIN` (exact Home Assistant origin when the proxy is cross-origin; required for browser cross-origin calls) and `STORMGLASS_UPSTREAM` (optional testing override). The example proxy refuses to start without a key, allows only `GET`/`OPTIONS`, rejects credentials/bad ranges/unknown methods, restricts CORS to `ALLOWED_ORIGIN`, caps response size, uses a 18 second upstream timeout and returns sanitized errors. It is a starting point, not a hardened public service; add authentication, rate limiting, monitoring and network restrictions appropriate to your deployment. Loopback HTTP URLs are accepted for local development only.
+Environment variables: `NIWA_API_KEY` (required), `PORT` (default `8787`), `HOST` (default `127.0.0.1`), `ALLOWED_ORIGIN` (exact Home Assistant origin when the proxy is cross-origin; required for browser cross-origin calls) and `NIWA_UPSTREAM` (optional testing override). The example proxy refuses to start without a key, allows only `GET`/`OPTIONS`, rejects credentials/bad ranges/unknown methods, restricts CORS to `ALLOWED_ORIGIN`, caps response size, uses a 18 second upstream timeout and returns sanitized errors. It is a starting point, not a hardened public service; add authentication, rate limiting, monitoring and network restrictions appropriate to your deployment. Loopback HTTP URLs are accepted for local development only.
 
 ## Errors, retries and stale forecasts
 
@@ -279,11 +278,11 @@ Failures are classified into safe, static messages. The UI never renders raw res
 
 | Condition                                                           | Card behavior                                                      | Next automatic attempt                                                                                 |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `401` / `403`                                                       | “Stormglass API key rejected”; asks you to update `api_key`.       | Normal refresh interval.                                                                               |
+| `401` / `403`                                                       | “NIWA API key rejected”; asks you to update `api_key`.       | Normal refresh interval.                                                                               |
 | `402`                                                               | “Daily API quota reached”; explains the quota resets at 00:00 UTC. | Just after the next UTC midnight (plus 5 seconds).                                                     |
 | `429`                                                               | “Too many requests”.                                               | `Retry-After` header (seconds or HTTP date), otherwise 5 minutes.                                      |
-| `408` / network failure / timeout                                   | “Cannot reach Stormglass”.                                         | Exponential backoff starting at 30 seconds, doubling up to 5 minutes and capped by `refresh_interval`. |
-| `5xx`                                                               | “Stormglass is temporarily unavailable”.                           | Same exponential backoff as network failures.                                                          |
+| `408` / network failure / timeout                                   | “Cannot reach NIWA”.                                         | Exponential backoff starting at 30 seconds, doubling up to 5 minutes and capped by `refresh_interval`. |
+| `5xx`                                                               | “NIWA is temporarily unavailable”.                           | Same exponential backoff as network failures.                                                          |
 | Other `4xx`, malformed JSON/data, empty data or no in-window events | Safe error explaining the request/data issue.                      | Normal refresh interval.                                                                               |
 
 The first failure shows an error panel with the next-attempt time and a **Try again** button. If a previous forecast exists, it stays on screen with a warning banner (including when the saved forecast is from) and a **Retry** button; the graphical chart/tooltips or text summary remain usable. The same loading, error, stale-warning and retry states apply to both views. Manual refresh/retry bypasses the reuse cache, still joins an in-flight request for the same signature and is disabled while a request is running.
@@ -325,7 +324,7 @@ node --test --test-name-pattern="local midnight" tests/e2e.mjs
 ```text
 src/view-tide-card.ts     card lifecycle, cache/dedupe, timers, rendering, keyboard/tooltip, registration
 src/view-tide-editor.ts   <view-tide-editor> visual configuration form
-src/stormglass-api.ts     direct/proxy request, parsing and static error classification
+src/niwa-api.ts            direct/proxy request, parsing and static error classification
 src/tide-chart.ts         chart model, Bézier geometry, label planning and SVG rendering
 src/tide-text.ts          next high/low text-view model and markup
 src/tide-timetable.ts     daily Date/High/Low timetable model and markup
@@ -333,7 +332,7 @@ src/tide-utils.ts         timezone detection, DST window math, formatting, escap
 src/styles.ts             shadow-DOM light/dark tokens and layout
 src/config.ts             validation, defaults, proxy URL checks and request signatures
 src/types.ts              shared types and constants
-proxy/stormglass-proxy.js reference server-side API-key proxy (Node.js 20+)
+proxy/niwa-proxy.js        reference server-side API-key proxy (Node.js 20+)
 tests/unit/               unit tests for utilities, config, API and chart
 tests/proxy.test.mjs      proxy behavior/security tests
 tests/e2e.mjs             Playwright browser tests and screenshot capture
@@ -344,7 +343,7 @@ dist/view-tide-card.js    production bundle
 
 ### Test data limitation
 
-No live Stormglass credentials are included in this repository. Automated browser and unit tests use an **illustrative, hand-built Auckland fixture** (`tests/fixtures/auckland_stormglass.json`) served by a mocked `fetch`; the rendered charts, marker values and screenshots in tests are therefore not authenticated live Stormglass data and must not be presented as such. Request signing/headers, URL construction, response parsing and error handling are verified independently.
+No live NIWA credentials are included in this repository. Automated browser and unit tests use an **illustrative, hand-built Auckland fixture** (`tests/fixtures/auckland_niwa.json`) served by a mocked `fetch`; the rendered charts, marker values and screenshots in tests are therefore not authenticated live NIWA data and must not be presented as such. Request signing/headers, URL construction, response parsing and error handling are verified independently.
 
 ## License
 

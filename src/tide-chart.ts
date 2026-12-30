@@ -7,7 +7,7 @@
  * points sit horizontally level with each extremum, giving every real high and
  * low a rounded peak or trough with zero slope.
  *
- * Only real Stormglass events become markers, labels and tooltips. When a real
+ * Only real NIWA events become markers, labels and tooltips. When a real
  * event falls near an edge of the window, periodic synthetic extrema outside
  * the window are added to the path so the curve reaches both edges; those
  * helper anchors are never drawn as events.

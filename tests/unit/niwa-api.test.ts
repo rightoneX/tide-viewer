@@ -6,17 +6,17 @@ import {
   REQUEST_TIMEOUT_MS,
   TideApiError,
   buildForecastUrl,
-  buildStormglassUrl,
+  buildNiwaUrl,
   classifyHttpStatus,
   describeTideError,
   fetchTideForecast,
-  formatStormglassTime,
+  formatNiwaTime,
   parseApiTime,
   parseRetryAfter,
   parseTideResponse,
   supportedDatums,
-} from '../../src/stormglass-api';
-import { STORMGLASS_ENDPOINT } from '../../src/types';
+} from '../../src/niwa-api';
+import { NIWA_ENDPOINT } from '../../src/types';
 import {
   NOW,
   TEST_API_KEY,
@@ -50,60 +50,54 @@ function captureFetch(
   return { calls, fetchImpl };
 }
 
-test('formatStormglassTime emits whole-second UTC ISO timestamps', () => {
-  assert.equal(formatStormglassTime(Date.UTC(2026, 11, 27, 11, 0, 0, 456)), '2026-12-27T11:00:00Z');
-  assert.equal(formatStormglassTime(Date.UTC(2026, 0, 1, 0, 0, 0)), '2026-01-01T00:00:00Z');
+test('formatNiwaTime emits whole-second UTC ISO timestamps', () => {
+  assert.equal(formatNiwaTime(Date.UTC(2026, 11, 27, 11, 0, 0, 456)), '2026-12-27T11:00:00Z');
+  assert.equal(formatNiwaTime(Date.UTC(2026, 0, 1, 0, 0, 0)), '2026-01-01T00:00:00Z');
 });
 
-test('buildStormglassUrl contains only documented parameters and no credentials', () => {
+test('buildNiwaUrl contains only documented parameters and no credentials', () => {
   const window = aucklandWindow();
-  const defaultUrl = new URL(
-    buildStormglassUrl(-36.8485, 174.7635, window.start, window.end)
-  );
-  assert.equal(defaultUrl.origin + defaultUrl.pathname, STORMGLASS_ENDPOINT);
+  const defaultUrl = new URL(buildNiwaUrl(-36.8485, 174.7635, window));
+  assert.equal(defaultUrl.origin + defaultUrl.pathname, NIWA_ENDPOINT);
   assert.deepEqual(
     [...defaultUrl.searchParams.keys()],
-    ['lat', 'lng', 'start', 'end']
+    ['lat', 'long', 'startDate', 'numberOfDays', 'datum']
   );
   assert.equal(defaultUrl.searchParams.get('lat'), '-36.8485');
-  assert.equal(defaultUrl.searchParams.get('lng'), '174.7635');
-  assert.equal(defaultUrl.searchParams.get('start'), '2026-12-27T11:00:00Z');
-  assert.equal(defaultUrl.searchParams.get('end'), '2026-12-30T11:00:00Z');
-  assert.equal(defaultUrl.searchParams.has('source'), false);
-  assert.equal(defaultUrl.searchParams.has('params'), false);
-  assert.equal(defaultUrl.searchParams.has('datum'), false); // MSL is the API default
+  assert.equal(defaultUrl.searchParams.get('long'), '174.7635');
+  assert.equal(defaultUrl.searchParams.get('startDate'), '2026-12-28');
+  assert.equal(defaultUrl.searchParams.get('numberOfDays'), '3');
+  assert.equal(defaultUrl.searchParams.get('datum'), 'LAT');
+  assert.equal(defaultUrl.searchParams.has('lng'), false);
   assert.equal(defaultUrl.href.includes(TEST_API_KEY), false);
 
-  const latDatum = new URL(
-    buildStormglassUrl(-36.8485, 174.7635, window.start, window.end, 'LAT')
+  const mslDatum = new URL(
+    buildNiwaUrl(-36.8485, 174.7635, '2026-12-28', 3, 'MSL')
   );
-  assert.equal(latDatum.searchParams.get('datum'), 'LAT');
-  assert.equal(latDatum.searchParams.get('params'), null);
-  assert.equal(latDatum.searchParams.get('source'), null);
-
-  // URLSearchParams percent-encodes colons in the ISO timestamps.
-  assert.match(buildStormglassUrl(0, 0, window.start, window.end), /start=2026-12-27T11%3A00%3A00Z/);
+  assert.equal(mslDatum.searchParams.get('datum'), 'MSL');
+  assert.equal(mslDatum.searchParams.get('startDate'), '2026-12-28');
+  assert.equal(mslDatum.searchParams.get('numberOfDays'), '3');
 });
 
 test('buildForecastUrl switches to the proxy and preserves its own query', () => {
   const window = aucklandWindow();
   const direct = makeValidConfig();
   const directUrl = buildForecastUrl(direct, window);
-  assert.ok(directUrl.startsWith(`${STORMGLASS_ENDPOINT}?`));
+  assert.ok(directUrl.startsWith(`${NIWA_ENDPOINT}?`));
   assert.equal(directUrl.includes(TEST_API_KEY), false);
 
   const proxy = makeValidConfig({
     api_key: undefined,
-    proxy_url: 'https://tides.example.com/stormglass?region=nz&lat=old',
+    proxy_url: 'https://tides.example.com/niwa?region=nz&lat=old',
   });
   const proxyUrl = new URL(buildForecastUrl(proxy, window));
-  assert.equal(proxyUrl.origin + proxyUrl.pathname, 'https://tides.example.com/stormglass');
+  assert.equal(proxyUrl.origin + proxyUrl.pathname, 'https://tides.example.com/niwa');
   assert.equal(proxyUrl.searchParams.get('region'), 'nz');
   assert.equal(proxyUrl.searchParams.get('lat'), '-36.8485');
-  assert.equal(proxyUrl.searchParams.get('lng'), '174.7635');
-  assert.equal(proxyUrl.searchParams.get('start'), '2026-12-27T11:00:00Z');
-  assert.equal(proxyUrl.searchParams.get('end'), '2026-12-30T11:00:00Z');
-  assert.equal(proxyUrl.searchParams.has('datum'), false);
+  assert.equal(proxyUrl.searchParams.get('long'), '174.7635');
+  assert.equal(proxyUrl.searchParams.get('startDate'), '2026-12-28');
+  assert.equal(proxyUrl.searchParams.get('numberOfDays'), '3');
+  assert.equal(proxyUrl.searchParams.get('datum'), 'LAT');
   assert.equal(buildForecastUrl(proxy, window).includes(TEST_API_KEY), false);
 });
 
@@ -124,7 +118,7 @@ test('parseRetryAfter supports delta seconds, HTTP dates and clamps extremes', (
   assert.equal(parseRetryAfter('abc', now), undefined);
 });
 
-test('parseApiTime accepts Stormglass timestamps and normalizes offsets', () => {
+test('parseApiTime accepts NIWA timestamps and normalizes offsets', () => {
   const utc = Date.UTC(2026, 11, 27, 16, 21, 0);
   assert.equal(parseApiTime('2026-12-27T16:21:00+00:00'), utc);
   assert.equal(parseApiTime('2026-12-27T16:21:00Z'), utc);
@@ -144,22 +138,25 @@ test('parseApiTime accepts Stormglass timestamps and normalizes offsets', () => 
   assert.equal(parseApiTime(Number.POSITIVE_INFINITY), null);
 });
 
-test('parseTideResponse validates, sorts, deduplicates and skips malformed records', () => {
+test('parseTideResponse validates, sorts, deduplicates and infers high/low types', () => {
   const parsed = parseTideResponse({
-    meta: {
-      dailyQuota: 10,
-      requestCount: 2,
-      datum: 'MSL',
-      station: { name: 'Auckland', source: 'sg', distance: 3.5 },
+    metadata: {
+      latitude: -36.148,
+      longitude: 174.032,
+      height: 'LAT = 2.228m below MSL',
+      datum: 'LAT',
+      start: '2026-12-29T11:00:00.000Z',
+      days: 7,
+      interval: 0,
     },
-    data: [
-      { time: '2026-12-28T10:49:00+00:00', height: 1.61, type: 'HIGH' },
-      { time: '2026-12-27T16:21:00Z', height: -1.56, type: 'Low' },
-      { time: '2026-12-27T16:21:00Z', height: -9, type: 'low' }, // duplicate time+type
-      { time: '2026-12-28T04:38:00Z', height: ' -1.38 ', type: 'LOW' }, // numeric string
-      { time: 'bad', height: 1, type: 'high' },
-      { time: '2026-12-28T05:00:00Z', height: 'NaN', type: 'low' },
-      { time: '2026-12-28T06:00:00Z', height: 1.2, type: 'rising' },
+    values: [
+      { time: '2026-12-28T10:49:00+00:00', value: -1.61 },
+      { time: '2026-12-27T16:21:00+00:00', value: -1.56 },
+      { time: '2026-12-27T16:21:00Z', value: -9 }, // duplicate timestamp
+      { time: '2026-12-28T04:38:00Z', value: ' 1.38 ' }, // numeric string
+      { time: 'bad', value: 1 },
+      { time: '2026-12-28T05:00:00Z', value: 'NaN' },
+      { time: '2026-12-28T06:00:00Z', height: 1.2 },
       null,
       'nope',
     ],
@@ -169,22 +166,25 @@ test('parseTideResponse validates, sorts, deduplicates and skips malformed recor
   assert.equal(parsed.events.length, 3);
   assert.deepEqual(parsed.events, [
     { time: Date.UTC(2026, 11, 27, 16, 21), height: -1.56, type: 'low' },
-    { time: Date.UTC(2026, 11, 28, 4, 38), height: -1.38, type: 'low' },
-    { time: Date.UTC(2026, 11, 28, 10, 49), height: 1.61, type: 'high' },
+    { time: Date.UTC(2026, 11, 28, 4, 38), height: 1.38, type: 'high' },
+    { time: Date.UTC(2026, 11, 28, 10, 49), height: -1.61, type: 'low' },
   ]);
   assert.deepEqual(parsed.meta, {
-    dailyQuota: 10,
-    requestCount: 2,
-    datum: 'MSL',
-    stationName: 'Auckland',
-    stationSource: 'sg',
-    stationDistanceKm: 3.5,
+    latitude: -36.148,
+    longitude: 174.032,
+    height: 'LAT = 2.228m below MSL',
+    datum: 'LAT',
+    start: '2026-12-29T11:00:00.000Z',
+    days: 7,
+    interval: 0,
   });
 
   const fixture = parseTideResponse(fixturePayload());
   assert.equal(fixture.events.length, 14);
   assert.equal(fixture.skipped, 0);
   assert.equal(fixture.events[0].time, Date.UTC(2026, 11, 27, 3, 49));
+  assert.equal(fixture.events[0].type, 'low');
+  assert.equal(fixture.events[1].type, 'high');
   assert.equal(fixture.events[fixture.events.length - 1].time, Date.UTC(2026, 11, 30, 12, 4));
   // Sorted chronologically even if the payload was not.
   for (let i = 1; i < fixture.events.length; i += 1) {
@@ -201,22 +201,24 @@ test('parseTideResponse classifies empty and malformed payloads', () => {
       `expected ${kind}`
     );
   };
-  expectKind({ data: [] }, 'empty');
-  expectKind({ data: {}, meta: {} }, 'malformed');
-  expectKind({ data: 'nope' }, 'malformed');
+  expectKind({ values: [] }, 'empty');
+  expectKind({ values: {}, metadata: {} }, 'malformed');
+  expectKind({ values: 'nope' }, 'malformed');
   expectKind({}, 'malformed');
   expectKind(null, 'malformed');
   expectKind([], 'malformed');
-  expectKind({ data: [null, { time: 'bad' }] }, 'malformed');
+  expectKind({ values: [null, { time: 'bad' }] }, 'malformed');
 
   // Missing metadata is fine.
   const minimal = parseTideResponse({
-    data: [{ time: '2026-12-28T00:00:00Z', height: 0.5, type: 'high' }],
+    values: [{ time: '2026-12-28T00:00:00Z', value: 0.5 }],
   });
   assert.deepEqual(minimal.meta, {});
+  assert.equal(minimal.events.length, 1);
+  assert.equal(minimal.events[0].type, 'high');
 });
 
-test('classifyHttpStatus maps Stormglass failures to safe categories', () => {
+test('classifyHttpStatus maps NIWA failures to safe categories', () => {
   const now = Date.UTC(2026, 11, 28, 12, 0, 0);
   assert.equal(classifyHttpStatus(401, null, now).kind, 'auth');
   assert.equal(classifyHttpStatus(403, null, now).kind, 'auth');
@@ -240,7 +242,7 @@ test('classifyHttpStatus maps Stormglass failures to safe categories', () => {
   assert.equal(classifyHttpStatus(422, null, now).kind, 'bad_request');
 });
 
-test('fetchTideForecast sends the key only in the Authorization header in direct mode', async () => {
+test('fetchTideForecast sends the key only in the x-apikey header in direct mode', async () => {
   const window = aucklandWindow();
   const config = makeValidConfig();
   const { calls, fetchImpl } = captureFetch(() => jsonResponse(fixturePayload()));
@@ -255,29 +257,29 @@ test('fetchTideForecast sends the key only in the Authorization header in direct
   assert.equal(calls.length, 1);
   const { url, init } = calls[0];
   const parsedUrl = new URL(url);
-  assert.equal(parsedUrl.origin + parsedUrl.pathname, STORMGLASS_ENDPOINT);
+  assert.equal(parsedUrl.origin + parsedUrl.pathname, NIWA_ENDPOINT);
   assert.equal(parsedUrl.searchParams.get('lat'), '-36.8485');
-  assert.equal(parsedUrl.searchParams.get('lng'), '174.7635');
-  assert.equal(parsedUrl.searchParams.get('start'), '2026-12-27T11:00:00Z');
-  assert.equal(parsedUrl.searchParams.get('end'), '2026-12-30T11:00:00Z');
+  assert.equal(parsedUrl.searchParams.get('long'), '174.7635');
+  assert.equal(parsedUrl.searchParams.get('startDate'), '2026-12-28');
+  assert.equal(parsedUrl.searchParams.get('numberOfDays'), '3');
+  assert.equal(parsedUrl.searchParams.get('datum'), 'LAT');
+  assert.equal(parsedUrl.searchParams.has('lng'), false);
+  assert.equal(parsedUrl.searchParams.has('interval'), false);
   assert.equal(url.includes(TEST_API_KEY), false);
   assert.equal(init.method, 'GET');
   assert.equal(init.credentials, 'omit');
   assert.equal(init.cache, 'no-store');
   assert.ok(init.signal instanceof AbortSignal);
   const headers = new Headers(init.headers);
-  assert.equal(headers.get('authorization'), TEST_API_KEY);
+  assert.equal(headers.get('x-apikey'), TEST_API_KEY);
   assert.equal(headers.get('accept'), 'application/json');
-  assert.equal(headers.has('x-api-key'), false);
-  // Query parameters documented by Stormglass: no unsupported source/params.
-  assert.equal(parsedUrl.searchParams.has('source'), false);
-  assert.equal(parsedUrl.searchParams.has('params'), false);
+  assert.equal(headers.has('authorization'), false);
 });
 
-test('fetchTideForecast proxy mode sends no Authorization header and no key', async () => {
+test('fetchTideForecast proxy mode sends no API-key headers and no key', async () => {
   const window = aucklandWindow();
   const config = makeValidConfig({
-    proxy_url: 'https://tides.example.com/stormglass',
+    proxy_url: 'https://tides.example.com/niwa',
     // Even a leftover key in config must never leave the browser in proxy mode.
     api_key: 'leftover-browser-secret',
   });
@@ -286,9 +288,11 @@ test('fetchTideForecast proxy mode sends no Authorization header and no key', as
   await fetchTideForecast(config, window, { fetchImpl, now: NOW, timeoutMs: 1000 });
 
   const { url, init } = calls[0];
-  assert.ok(url.startsWith('https://tides.example.com/stormglass?'));
+  assert.ok(url.startsWith('https://tides.example.com/niwa?'));
   assert.equal(new URL(url).searchParams.get('lat'), '-36.8485');
+  assert.equal(new URL(url).searchParams.get('long'), '174.7635');
   const headers = new Headers(init.headers);
+  assert.equal(headers.has('x-apikey'), false);
   assert.equal(headers.has('authorization'), false);
   assert.equal(headers.get('accept'), 'application/json');
   assert.equal(JSON.stringify(init).includes('leftover-browser-secret'), false);
@@ -297,10 +301,10 @@ test('fetchTideForecast proxy mode sends no Authorization header and no key', as
 
 test('fetchTideForecast passes a non-default datum parameter', async () => {
   const window = aucklandWindow();
-  const config = makeValidConfig({ datum: 'LAT' });
+  const config = makeValidConfig({ datum: 'MSL' });
   const { calls, fetchImpl } = captureFetch(() => jsonResponse(fixturePayload()));
   await fetchTideForecast(config, window, { fetchImpl, now: NOW, timeoutMs: 1000 });
-  assert.equal(new URL(calls[0].url).searchParams.get('datum'), 'LAT');
+  assert.equal(new URL(calls[0].url).searchParams.get('datum'), 'MSL');
 });
 
 test('HTTP failures never expose response bodies or credentials', async () => {
@@ -429,7 +433,7 @@ test('network errors and invalid JSON are classified safely', async () => {
     }
   );
 
-  const empty = captureFetch(() => jsonResponse({ data: [] }));
+  const empty = captureFetch(() => jsonResponse({ values: [] }));
   await assert.rejects(
     fetchTideForecast(config, window, { fetchImpl: empty.fetchImpl, now: NOW, timeoutMs: 1000 }),
     (error: unknown) => {
@@ -439,7 +443,7 @@ test('network errors and invalid JSON are classified safely', async () => {
     }
   );
 
-  const unexpected = captureFetch(() => jsonResponse({ data: [{ nope: true }] }));
+  const unexpected = captureFetch(() => jsonResponse({ values: [{ nope: true }] }));
   await assert.rejects(
     fetchTideForecast(config, window, { fetchImpl: unexpected.fetchImpl, now: NOW, timeoutMs: 1000 }),
     (error: unknown) => {
@@ -562,5 +566,5 @@ test('describeTideError returns static copy for every kind and hides unknown err
   assert.equal(unknown.kind, 'network');
   assert.match(unknown.title, /Could not load/);
   assert.equal(unknown.message.includes(TEST_API_KEY), false);
-  assert.deepEqual(supportedDatums().slice(0, 2), ['MSL', 'LAT']);
+  assert.deepEqual(supportedDatums(), ['LAT', 'MSL']);
 });

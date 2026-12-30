@@ -1,6 +1,6 @@
 /**
  * View Tide - a native Home Assistant custom card showing a multi-day
- * Stormglass tide forecast.
+ * NIWA tide forecast.
  *
  * Lifecycle summary:
  * - `setConfig` validates synchronously, throws on invalid settings, and only
@@ -20,7 +20,7 @@ import {
   TideApiError,
   describeTideError,
   fetchTideForecast,
-} from './stormglass-api';
+} from './niwa-api';
 import { CARD_STYLES } from './styles';
 import { renderTextTideHtml } from './tide-text';
 import { renderTideTimetableHtml } from './tide-timetable';
@@ -612,12 +612,12 @@ export class ViewTideCard extends HTMLElement {
       }
 
       // Valid JSON with no events inside the configured display days is not
-      // useful as a forecast; treat it like an empty Stormglass response.
+      // useful as a forecast; treat it like an empty NIWA response.
       const displayWindow = limitForecastWindow(window, config.forecastDays);
       if (filterEventsForWindow(forecast.events, displayWindow).length === 0) {
         throw new TideApiError(
           'empty',
-          'Stormglass returned no tide extremes inside the forecast window.'
+          'NIWA returned no tide extremes inside the forecast window.'
         );
       }
 
@@ -1276,7 +1276,7 @@ if (typeof window !== 'undefined') {
       type: 'view-tide-card',
       name: 'View Tide',
       description:
-        'Multi-day Stormglass tide forecast with a smooth SVG chart, high/low markers and interactive tooltips.',
+        'Multi-day NIWA tide forecast with a smooth SVG chart, high/low markers and interactive tooltips.',
       preview: true,
     });
   }

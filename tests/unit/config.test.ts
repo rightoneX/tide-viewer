@@ -54,7 +54,7 @@ test('minimal direct configuration resolves defaults', () => {
   assert.equal(config.showTimes, true);
   assert.equal(config.showTimetable, DEFAULT_SHOW_TIMETABLE);
   assert.equal(config.showTimetable, false);
-  assert.equal(config.datum, 'MSL');
+  assert.equal(config.datum, 'LAT');
   assert.equal(config.type, 'custom:view-tide-card');
 });
 
@@ -267,16 +267,16 @@ test('view accepts graphical or text case-insensitively and is render-only', () 
   assert.equal(makeConfig({ view: 'text' }).fetchKey, makeConfig().fetchKey);
 });
 
-test('datum accepts supported Stormglass values case-insensitively', () => {
+test('datum accepts supported NIWA values case-insensitively', () => {
   assert.equal(makeConfig({ datum: 'msl' }).datum, 'MSL');
   assert.equal(makeConfig({ datum: 'lat' }).datum, 'LAT');
-  assert.equal(makeConfig({ datum: '  MLLW ' }).datum, 'MLLW');
-  assert.equal(makeConfig({ datum: '' }).datum, 'MSL');
-  assert.equal(makeConfig({ datum: null }).datum, 'MSL');
+  assert.equal(makeConfig({ datum: '  LAT ' }).datum, 'LAT');
+  assert.equal(makeConfig({ datum: '' }).datum, 'LAT');
+  assert.equal(makeConfig({ datum: null }).datum, 'LAT');
 
   const invalid = makeConfig({ datum: 'chart datum' });
   assert.equal(fieldIssues(invalid.issues, 'datum').length, 1);
-  assert.match(fieldIssues(invalid.issues, 'datum')[0].message, /MSL, LAT, MLLW/);
+  assert.match(fieldIssues(invalid.issues, 'datum')[0].message, /LAT, MSL/);
   // Datum affects the request signature.
   assert.notEqual(makeConfig({ datum: 'MSL' }).fetchKey, makeConfig({ datum: 'LAT' }).fetchKey);
 });
@@ -322,16 +322,16 @@ test('explicit time zones override detection and invalid zones are rejected', ()
 test('proxy mode does not require a browser API key', () => {
   const proxy = makeConfig({
     api_key: undefined,
-    proxy_url: 'https://tides.example.com/api/stormglass',
+    proxy_url: 'https://tides.example.com/api/niwa',
   });
   assert.deepEqual(proxy.issues, []);
   assert.equal(proxy.apiKey, '');
-  assert.equal(proxy.proxyUrl, 'https://tides.example.com/api/stormglass');
+  assert.equal(proxy.proxyUrl, 'https://tides.example.com/api/niwa');
   assert.equal(proxy.fetchKey.includes('tides.example.com'), false);
 
   // A key may still be present in config, but proxy mode takes precedence.
   const withKey = makeConfig({
-    proxy_url: 'https://tides.example.com/api/stormglass',
+    proxy_url: 'https://tides.example.com/api/niwa',
     api_key: 'left-over-key',
   });
   assert.equal(proxy.fetchKey, withKey.fetchKey);
@@ -341,16 +341,16 @@ test('proxy mode does not require a browser API key', () => {
   // Query strings and ports are preserved; canonical URL is stored.
   const queryProxy = makeConfig({
     api_key: undefined,
-    proxy_url: 'https://tides.example.com:8443/stormglass?region=nz',
+    proxy_url: 'https://tides.example.com:8443/niwa?region=nz',
   });
   assert.deepEqual(queryProxy.issues, []);
-  assert.equal(queryProxy.proxyUrl, 'https://tides.example.com:8443/stormglass?region=nz');
+  assert.equal(queryProxy.proxyUrl, 'https://tides.example.com:8443/niwa?region=nz');
 
   // Loopback HTTP is allowed for local development.
   for (const url of [
-    'http://localhost:8787/stormglass',
-    'http://127.0.0.1:8787/stormglass',
-    'http://[::1]:8787/stormglass',
+    'http://localhost:8787/niwa',
+    'http://127.0.0.1:8787/niwa',
+    'http://[::1]:8787/niwa',
   ]) {
     const local = makeConfig({ api_key: undefined, proxy_url: url });
     assert.deepEqual(local.issues, [], url);
@@ -360,11 +360,11 @@ test('proxy mode does not require a browser API key', () => {
 
 test('unsafe proxy URLs are rejected without echoing the supplied value', () => {
   const cases = [
-    'http://tides.example.com/stormglass',
-    'ftp://tides.example.com/stormglass',
+    'http://tides.example.com/niwa',
+    'ftp://tides.example.com/niwa',
     'javascript:alert(1)',
-    'https://user:pass@tides.example.com/stormglass',
-    'https://user@tides.example.com/stormglass',
+    'https://user:pass@tides.example.com/niwa',
+    'https://user@tides.example.com/niwa',
     'not a url',
   ];
   for (const proxyUrl of cases) {
@@ -384,10 +384,10 @@ test('unsafe proxy URLs are rejected without echoing the supplied value', () => 
   // A hash fragment is stripped from an otherwise valid URL.
   const fragment = makeConfig({
     api_key: undefined,
-    proxy_url: 'https://tides.example.com/stormglass#section',
+    proxy_url: 'https://tides.example.com/niwa#section',
   });
   assert.deepEqual(fragment.issues, []);
-  assert.equal(fragment.proxyUrl, 'https://tides.example.com/stormglass');
+  assert.equal(fragment.proxyUrl, 'https://tides.example.com/niwa');
 });
 
 test('fetchKey changes only when request-relevant settings change', () => {
@@ -406,10 +406,10 @@ test('fetchKey changes only when request-relevant settings change', () => {
   assert.notEqual(displayOnly.fetchKey, makeConfig({ latitude: -36.9 }).fetchKey);
   assert.notEqual(displayOnly.fetchKey, makeConfig({ longitude: 174.8 }).fetchKey);
   assert.notEqual(displayOnly.fetchKey, makeConfig({ api_key: 'different-key' }).fetchKey);
-  assert.notEqual(displayOnly.fetchKey, makeConfig({ datum: 'MLW' }).fetchKey);
+  assert.notEqual(displayOnly.fetchKey, makeConfig({ datum: 'MSL' }).fetchKey);
   assert.notEqual(
     displayOnly.fetchKey,
-    makeConfig({ api_key: undefined, proxy_url: 'https://tides.example.com/stormglass' }).fetchKey
+    makeConfig({ api_key: undefined, proxy_url: 'https://tides.example.com/niwa' }).fetchKey
   );
 });
 

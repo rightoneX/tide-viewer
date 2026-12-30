@@ -400,7 +400,7 @@ export function resolveConfig(
   );
 
   // Datum ------------------------------------------------------------------
-  let datum: TideDatum = 'MSL';
+  let datum: TideDatum = 'LAT';
   if (!isBlank(config.datum)) {
     const candidate =
       typeof config.datum === 'string' ? config.datum.trim().toUpperCase() : '';

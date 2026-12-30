@@ -3,7 +3,7 @@
  * End-to-end browser tests for View Tide.
  *
  * Runs the production bundle in Chromium through a local harness page with a
- * mocked Stormglass endpoint (illustrative Auckland fixture), deterministic
+ * mocked NIWA endpoint (illustrative Auckland fixture), deterministic
  * fake time and real shadow-DOM interactions. Screenshots are written to
  * tests/screenshots/ for visual review.
  */
@@ -22,11 +22,11 @@ const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SCREENSHOTS_DIR = path.join(ROOT, 'tests', 'screenshots');
 const FIXED_TIME = '2026-12-27T23:00:00.000Z'; // 2026-12-28 12:00 NZDT
 const BEFORE_MIDNIGHT = '2026-12-27T10:58:00.000Z'; // 2026-12-27 23:58 NZDT
-const API_KEY = 'sg-e2e-secret-key-9f3a';
+const API_KEY = 'niwa-e2e-secret-key-9f3a';
 const AUCKLAND = { latitude: -36.8485, longitude: 174.7635 };
 
 const FIXTURE = JSON.parse(
-  await readFile(path.join(ROOT, 'tests', 'fixtures', 'auckland_stormglass.json'), 'utf8')
+  await readFile(path.join(ROOT, 'tests', 'fixtures', 'auckland_niwa.json'), 'utf8')
 );
 
 const MIME = {
@@ -126,11 +126,11 @@ function baseConfig(extra = {}) {
   };
 }
 
-/** Clone of the fixture with selected data entries patched. */
+/** Clone of the fixture with selected value entries patched. */
 function patchedFixture(patch) {
   const copy = structuredClone(FIXTURE);
   for (const [index, changes] of Object.entries(patch)) {
-    Object.assign(copy.data[Number(index)], changes);
+    Object.assign(copy.values[Number(index)], changes);
   }
   return copy;
 }
@@ -589,12 +589,18 @@ test('renders the default two-day chart from the forecast with real elapsed-time
 
     const request = (await calls(page))[0];
     const url = new URL(request.url);
-    assert.equal(url.origin + url.pathname, 'https://api.stormglass.io/v2/tide/extremes/point');
-    assert.deepEqual([...url.searchParams.keys()], ['lat', 'lng', 'start', 'end']);
+    assert.equal(url.origin + url.pathname, 'https://api.niwa.co.nz/tides/data');
+    assert.deepEqual(
+      [...url.searchParams.keys()],
+      ['lat', 'long', 'startDate', 'numberOfDays', 'datum']
+    );
     assert.equal(url.searchParams.get('lat'), '-36.8485');
-    assert.equal(url.searchParams.get('lng'), '174.7635');
-    assert.equal(url.searchParams.get('start'), '2026-12-27T11:00:00Z');
-    assert.equal(url.searchParams.get('end'), '2026-12-29T11:00:00Z');
+    assert.equal(url.searchParams.get('long'), '174.7635');
+    assert.equal(url.searchParams.get('startDate'), '2026-12-28');
+    assert.equal(url.searchParams.get('numberOfDays'), '2');
+    assert.equal(url.searchParams.get('datum'), 'LAT');
+    assert.equal(url.searchParams.has('lng'), false);
+    assert.equal(url.searchParams.has('interval'), false);
     assert.equal(url.searchParams.has('source'), false);
     assert.equal(url.searchParams.has('params'), false);
     assert.equal(request.url.includes(API_KEY), false, 'API key must not be in the URL');
@@ -602,8 +608,9 @@ test('renders the default two-day chart from the forecast with real elapsed-time
     assert.equal(request.credentials, 'omit');
     assert.equal(request.cache, 'no-store');
     assert.equal(request.hasSignal, true);
-    assert.equal(request.headers.authorization, API_KEY);
+    assert.equal(request.headers['x-apikey'], API_KEY);
     assert.equal(request.headers.accept, 'application/json');
+    assert.equal(request.headers.authorization, undefined);
     assert.equal(request.headers['x-api-key'], undefined);
 
     const info = await inspectCard(page);
@@ -698,15 +705,10 @@ test('forecast_days selects 1, 3, 4 (days alias) or 7 days and updates the title
     await waitForCallCount(page, 4);
 
     const requestList = await calls(page);
-    assert.ok(requestList.every((call) => call.query.start === '2026-12-27T11:00:00Z'));
+    assert.ok(requestList.every((call) => call.query.startDate === '2026-12-28'));
     assert.deepEqual(
-      requestList.map((call) => call.query.end).sort(),
-      [
-        '2026-12-28T11:00:00Z',
-        '2026-12-30T11:00:00Z',
-        '2026-12-31T11:00:00Z',
-        '2027-01-03T11:00:00Z',
-      ]
+      requestList.map((call) => call.query.numberOfDays).sort(),
+      ['1', '3', '4', '7']
     );
 
     const one = await inspectCard(page, 'a');
@@ -766,8 +768,8 @@ test('text view shows next high and low tide dates and times without rendering a
     await waitForCallCount(page, 1);
 
     const request = (await calls(page))[0];
-    assert.equal(request.query.start, '2026-12-27T11:00:00Z');
-    assert.equal(request.query.end, '2026-12-29T11:00:00Z');
+    assert.equal(request.query.startDate, '2026-12-28');
+    assert.equal(request.query.numberOfDays, '2');
 
     const info = await inspectCard(page);
     assert.equal(info.title.text, 'Auckland 2 Day Tides');
@@ -895,7 +897,7 @@ test('text view shares safe error, stale-retry and automatic refresh behavior', 
       })
     );
     await mountCard(page, 'a', { view: 'text', refresh_interval: 30 });
-    await waitForStateTitle(page, 'Stormglass is temporarily unavailable');
+    await waitForStateTitle(page, 'NIWA is temporarily unavailable');
     await waitForCallCount(page, 1);
     let info = await inspectCard(page);
     assert.equal(info.textView.present, false, 'no summary before a forecast exists');
@@ -921,7 +923,7 @@ test('text view shares safe error, stale-retry and automatic refresh behavior', 
       })
     );
     await page.locator('#wrap-a view-tide-card .vt-refresh').click();
-    await alertTitle('Stormglass is temporarily unavailable');
+    await alertTitle('NIWA is temporarily unavailable');
     await waitForCallCount(page, 3);
     info = await inspectCard(page);
     assert.ok(info.alert.includes('Showing saved forecast from'));
@@ -941,7 +943,7 @@ test('text view shares safe error, stale-retry and automatic refresh behavior', 
     await waitForCallCount(page, 4);
 
     // Automatic refresh redraws the text summary with new data.
-    const updated = patchedFixture({ 5: { height: 1.72 }, 4: { height: -1.23 } });
+    const updated = patchedFixture({ 5: { value: 1.72 }, 4: { value: -1.23 } });
     await page.evaluate((payload) => window.__vtHarness.respondWith({ body: payload }), updated);
     await page.clock.fastForward(30 * 60 * 1000 + 1000);
     await waitForCallCount(page, 5);
@@ -969,8 +971,8 @@ test('optional tides timetable shows Date, High and Low per day and highlights t
 
     // One wider request feeds both the 3-day chart and the full timetable.
     const request = (await calls(page))[0];
-    assert.equal(request.query.start, '2026-12-27T11:00:00Z');
-    assert.equal(request.query.end, '2027-01-03T11:00:00Z');
+    assert.equal(request.query.startDate, '2026-12-28');
+    assert.equal(request.query.numberOfDays, '7');
     const chartInfo = await inspectCard(page);
     assert.equal(chartInfo.title.text, 'Auckland 3 Day Tides');
     assert.deepEqual(
@@ -1557,7 +1559,13 @@ test('optional chart height, height labels, hidden times and datum are applied',
     });
     await waitForChart(page, 'a', 7);
     const request = (await calls(page))[0];
-    assert.deepEqual(Object.keys(request.query), ['lat', 'lng', 'start', 'end', 'datum']);
+    assert.deepEqual(Object.keys(request.query), [
+      'lat',
+      'long',
+      'startDate',
+      'numberOfDays',
+      'datum',
+    ]);
     assert.equal(request.query.datum, 'LAT');
     assert.equal(request.url.includes(API_KEY), false);
 
@@ -1651,11 +1659,8 @@ test('multiple cards with different locations and display options stay independe
     const requestList = await calls(page);
     const latValues = requestList.map((call) => call.query.lat).sort();
     assert.deepEqual(latValues, ['-36.8485', '-41.2866']);
-    assert.deepEqual(requestList.map((call) => call.query.end), [
-      '2026-12-29T11:00:00Z',
-      '2027-01-01T11:00:00Z',
-    ]);
-    assert.ok(requestList.every((call) => call.headers.authorization === API_KEY));
+    assert.deepEqual(requestList.map((call) => call.query.numberOfDays), ['2', '5']);
+    assert.ok(requestList.every((call) => call.headers['x-apikey'] === API_KEY));
     assert.ok(requestList.every((call) => !call.url.includes(API_KEY)));
 
     const a = await inspectCard(page, 'a');
@@ -1707,7 +1712,7 @@ test('initial failures show safe error panels and Try again recovers', async () 
     {
       status: 401,
       body: { message: `invalid key ${API_KEY} <script>RAW_SECRET_MARKER_401</script>` },
-      title: 'Stormglass API key rejected',
+      title: 'NIWA API key rejected',
       expect: /Update api_key in the card configuration/,
     },
     {
@@ -1726,7 +1731,7 @@ test('initial failures show safe error panels and Try again recovers', async () 
     {
       status: 503,
       body: 'RAW_SECRET_MARKER_503 <html>upstream exploded</html>',
-      title: 'Stormglass is temporarily unavailable',
+      title: 'NIWA is temporarily unavailable',
       expect: /server error/,
     },
     {
@@ -1736,7 +1741,7 @@ test('initial failures show safe error panels and Try again recovers', async () 
       expect: /Check latitude, longitude, datum, and time zone/,
     },
     {
-      body: { data: [] },
+      body: { values: [] },
       title: 'No tide events returned',
       expect: /no high or low tides for this 2-day period/,
     },
@@ -1748,20 +1753,20 @@ test('initial failures show safe error panels and Try again recovers', async () 
     {
       // Valid JSON events, but none inside the requested local 2-day window.
       body: {
-        data: [
-          { time: '2026-12-27T03:49:00Z', height: -1.44, type: 'low' },
-          { time: '2026-12-27T10:05:00Z', height: 1.32, type: 'high' },
+        values: [
+          { time: '2026-12-27T03:49:00Z', value: -1.44 },
+          { time: '2026-12-27T10:05:00Z', value: 1.32 },
         ],
       },
       title: 'No tide events returned',
       expect: /no high or low tides/,
     },
     {
-      // Non-empty data where every record is malformed.
+      // Non-empty values where every record is malformed.
       body: {
-        data: [
-          { time: 'not-a-time', height: 1.2, type: 'high' },
-          { time: '2026-12-28T04:00:00Z', height: 'NaN', type: 'low' },
+        values: [
+          { time: 'not-a-time', value: 1.2 },
+          { time: '2026-12-28T04:00:00Z', value: 'NaN' },
         ],
       },
       title: 'Unexpected tide data',
@@ -1854,10 +1859,10 @@ test('a failed refresh keeps the stale chart, warns without secrets, and Retry r
       })
     );
     await page.locator('#wrap-a view-tide-card .vt-refresh').click();
-    await alertTitle('Stormglass is temporarily unavailable');
+    await alertTitle('NIWA is temporarily unavailable');
     await waitForCallCount(page, 2);
     let stale = await inspectCard(page);
-    assert.ok(stale.alert.includes('Stormglass is temporarily unavailable'));
+    assert.ok(stale.alert.includes('NIWA is temporarily unavailable'));
     assert.ok(stale.alert.includes('Showing saved forecast from MON 28 DEC, 12:00 PM.'));
     assert.ok(stale.alert.includes('The tide service returned a server error.'));
     assert.ok(stale.alert.includes('Next automatic attempt at'));
@@ -1908,9 +1913,9 @@ test('a failed refresh keeps the stale chart, warns without secrets, and Retry r
     assert.equal(pending.alert, null);
 
     await page.evaluate(() => window.__vtHarness.rejectHeld('offline RAW_NETWORK_MARKER'));
-    await alertTitle('Cannot reach Stormglass');
+    await alertTitle('Cannot reach NIWA');
     stale = await inspectCard(page);
-    assert.ok(stale.alert.includes('Cannot reach Stormglass'));
+    assert.ok(stale.alert.includes('Cannot reach NIWA'));
     assert.ok(stale.alert.includes('Showing saved forecast from'));
     assert.ok(stale.alert.includes('Check the internet connection or proxy_url.'));
     assert.equal(stale.shadowHtml.includes('RAW_NETWORK_MARKER'), false);
@@ -1940,7 +1945,7 @@ test('automatic refresh fires after the configured interval and redraws new data
     const before = await inspectCard(page);
     assert.ok(before.markers[0].ariaLabel.endsWith('height -1.56 m'));
 
-    const updated = patchedFixture({ 2: { height: -1.23 } });
+    const updated = patchedFixture({ 2: { value: -1.23 } });
     await page.evaluate((payload) => window.__vtHarness.respondWith({ body: payload }), updated);
     await page.clock.fastForward(30 * 60 * 1000 + 1000);
     await waitForCallCount(page, 2);
@@ -1955,8 +1960,8 @@ test('automatic refresh fires after the configured interval and redraws new data
     assert.ok(after.markers[0].ariaLabel.endsWith('height -1.23 m'));
     assert.equal(after.markers.length, 7);
     assert.equal(after.alert, null);
-    assert.equal((await calls(page))[1].query.start, '2026-12-27T11:00:00Z');
-    assert.equal((await calls(page))[1].query.end, '2026-12-29T11:00:00Z');
+    assert.equal((await calls(page))[1].query.startDate, '2026-12-28');
+    assert.equal((await calls(page))[1].query.numberOfDays, '2');
   } finally {
     await session.close();
   }
@@ -1970,8 +1975,8 @@ test('local midnight rollover advances the two-day forecast window and redraws',
     await waitForChart(page, 'a', 6); // local 27-28 Dec 2026 window
     await waitForCallCount(page, 1);
     const first = (await calls(page))[0];
-    assert.equal(first.query.start, '2026-12-26T11:00:00Z');
-    assert.equal(first.query.end, '2026-12-28T11:00:00Z');
+    assert.equal(first.query.startDate, '2026-12-27');
+    assert.equal(first.query.numberOfDays, '2');
     const before = await inspectCard(page);
     assert.deepEqual(
       before.headings.map((heading) => heading.text),
@@ -1987,8 +1992,8 @@ test('local midnight rollover advances the two-day forecast window and redraws',
       return root?.querySelectorAll('.vt-marker').length === 7;
     });
     const second = (await calls(page))[1];
-    assert.equal(second.query.start, '2026-12-27T11:00:00Z');
-    assert.equal(second.query.end, '2026-12-29T11:00:00Z');
+    assert.equal(second.query.startDate, '2026-12-28');
+    assert.equal(second.query.numberOfDays, '2');
     const after = await inspectCard(page);
     assert.deepEqual(
       after.headings.map((heading) => heading.text),
@@ -2096,7 +2101,7 @@ test('visual editor validates fields, emits only valid config and preserves unkn
 
     let edState = await readEditor(page);
     assert.equal(edState.ready, true);
-    assert.ok(edState.intro.includes('Stormglass tide forecast'));
+    assert.ok(edState.intro.includes('NIWA tide forecast'));
     for (const label of [
       'Name',
       'Latitude',
@@ -2126,8 +2131,8 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     assert.equal(edState.fields.view.value, 'graphical');
     assert.deepEqual(edState.fields.view.options, ['graphical', 'text']);
     assert.equal(edState.fields.chart_height.value, '164');
-    assert.equal(edState.fields.datum.value, 'MSL');
-    assert.deepEqual(edState.fields.datum.options, ['MSL', 'LAT', 'MLLW', 'MLW', 'MHW', 'MHHW', 'HAT']);
+    assert.equal(edState.fields.datum.value, 'LAT');
+    assert.deepEqual(edState.fields.datum.options, ['LAT', 'MSL']);
     assert.equal(edState.fields.show_heights.checked, false);
     assert.equal(edState.fields.show_times.checked, true);
     assert.equal(edState.fields.show_timetable.checked, false);
@@ -2185,7 +2190,7 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     assert.equal(last.show_heights, false);
     assert.equal(last.show_times, true);
     assert.equal(last.show_timetable, false);
-    assert.equal(last.datum, 'MSL');
+    assert.equal(last.datum, 'LAT');
     assert.equal('timezone' in last, false);
     assert.equal('proxy_url' in last, false);
     assert.deepEqual(last.future_option, { enabled: true, nested: ['keep'] });
@@ -2309,10 +2314,10 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     await waitForEditorEventCount(page, expectedEvents + 1);
     expectedEvents += 1;
     assert.equal((await editorEvents(page)).at(-1).show_timetable, true);
-    await ed('[name="datum"]').selectOption('LAT');
+    await ed('[name="datum"]').selectOption('MSL');
     await waitForEditorEventCount(page, expectedEvents + 1);
     expectedEvents += 1;
-    assert.equal((await editorEvents(page)).at(-1).datum, 'LAT');
+    assert.equal((await editorEvents(page)).at(-1).datum, 'MSL');
 
     // Proxy URL must be HTTPS (except loopback) and switches to proxy mode
     // without requiring or transmitting the browser API key.
@@ -2324,11 +2329,11 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     );
     await page.waitForTimeout(50);
     assert.equal((await editorEvents(page)).length, expectedEvents);
-    await ed('[name="proxy_url"]').fill('https://tides.example.com/stormglass');
+    await ed('[name="proxy_url"]').fill('https://tides.example.com/niwa');
     await waitForEditorEventCount(page, expectedEvents + 1);
     expectedEvents += 1;
     last = (await editorEvents(page)).at(-1);
-    assert.equal(last.proxy_url, 'https://tides.example.com/stormglass');
+    assert.equal(last.proxy_url, 'https://tides.example.com/niwa');
     assert.equal(last.api_key, API_KEY);
 
     await ed('[name="api_key"]').fill('');
@@ -2336,7 +2341,7 @@ test('visual editor validates fields, emits only valid config and preserves unkn
     expectedEvents += 1;
     last = (await editorEvents(page)).at(-1);
     assert.equal('api_key' in last, false);
-    assert.equal(last.proxy_url, 'https://tides.example.com/stormglass');
+    assert.equal(last.proxy_url, 'https://tides.example.com/niwa');
     edState = await readEditor(page);
     assert.deepEqual(edState.errors, {});
     assert.equal(edState.fields.api_key.ariaInvalid, null);
@@ -2431,7 +2436,7 @@ test('empty editor configuration shows required-field errors until all required 
       forecast_days: 2,
       view: 'graphical',
       chart_height: 164,
-      datum: 'MSL',
+      datum: 'LAT',
       show_heights: false,
       show_times: true,
       show_timetable: false,

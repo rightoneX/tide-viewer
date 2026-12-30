@@ -5,7 +5,7 @@
  * reads naturally in Lovelace YAML (`api_key`, `refresh_interval`, ...).
  */
 
-export const TIDE_DATUMS = ['MSL', 'LAT', 'MLLW', 'MLW', 'MHW', 'MHHW', 'HAT'] as const;
+export const TIDE_DATUMS = ['LAT', 'MSL'] as const;
 export type TideDatum = (typeof TIDE_DATUMS)[number];
 
 export const TIDE_VIEWS = ['graphical', 'text'] as const;
@@ -13,7 +13,7 @@ export type TideView = (typeof TIDE_VIEWS)[number];
 
 export type TideType = 'high' | 'low';
 
-/** A single high or low tide returned by Stormglass. */
+/** A single high or low tide derived from the NIWA response. */
 export interface TideEvent {
   /** UTC epoch milliseconds. */
   time: number;
@@ -47,17 +47,18 @@ export interface ForecastWindow {
 
 export interface TideApiMeta {
   datum?: string;
-  stationName?: string;
-  stationSource?: string;
-  stationDistanceKm?: number;
-  dailyQuota?: number;
-  requestCount?: number;
+  height?: string;
+  start?: string;
+  latitude?: number;
+  longitude?: number;
+  days?: number;
+  interval?: number;
 }
 
 export interface TideApiData {
   events: TideEvent[];
   meta: TideApiMeta;
-  /** Number of entries in `data` that were ignored as malformed. */
+  /** Number of entries in `values` that were ignored as malformed. */
   skipped: number;
 }
 
@@ -156,4 +157,6 @@ export const MIN_CHART_HEIGHT = 136;
 export const MAX_CHART_HEIGHT = 420;
 export const MIN_REFRESH_INTERVAL_MS = 60 * 1000;
 export const MAX_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
-export const STORMGLASS_ENDPOINT = 'https://api.stormglass.io/v2/tide/extremes/point';
+export const NIWA_ENDPOINT = 'https://api.niwa.co.nz/tides/data';
+/** @deprecated Use NIWA_ENDPOINT. */
+export const STORMGLASS_ENDPOINT = NIWA_ENDPOINT;

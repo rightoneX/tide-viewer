@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { resolveConfig } from '../../src/config';
-import { parseTideResponse } from '../../src/stormglass-api';
+import { parseTideResponse } from '../../src/niwa-api';
 import { getForecastWindow } from '../../src/tide-utils';
 import type {
   ForecastWindow,
@@ -18,7 +18,7 @@ export const AUCKLAND_TZ = 'Pacific/Auckland';
 /** 2026-12-28 12:00:00 in Auckland (NZDT, UTC+13). */
 export const NOW = Date.UTC(2026, 11, 27, 23, 0, 0);
 
-export const TEST_API_KEY = 'sg-test-secret-key-123';
+export const TEST_API_KEY = 'niwa-test-secret-key-123';
 
 export const AUCKLAND_HASS: HassLike = {
   config: { time_zone: AUCKLAND_TZ },
@@ -29,7 +29,7 @@ export const AUCKLAND_HASS: HassLike = {
 export function fixturePayload(): Record<string, unknown> {
   return JSON.parse(
     readFileSync(
-      new URL('../fixtures/auckland_stormglass.json', import.meta.url),
+      new URL('../fixtures/auckland_niwa.json', import.meta.url),
       'utf8'
     )
   ) as Record<string, unknown>;

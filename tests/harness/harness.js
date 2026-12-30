@@ -4,7 +4,7 @@
  * Installs a controllable `window.fetch` mock before tests mount cards. The
  * fixture JSON is illustrative Auckland data, see tests/fixtures/.
  */
-import FIXTURE from '../fixtures/auckland_stormglass.json' with { type: 'json' };
+import FIXTURE from '../fixtures/auckland_niwa.json' with { type: 'json' };
 
 const state = {
   calls: [],
